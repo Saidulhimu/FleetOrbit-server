@@ -1,0 +1,13 @@
+// Fleet Orbit — Prisma Schema Foundation
+// Database: PostgreSQL (Neon recommended — pooled DATABASE_URL + direct DIRECT_URL)
+// Domain models will be added incrementally starting in Phase 2 (identity & sessions).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
