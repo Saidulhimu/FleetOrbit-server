@@ -35,7 +35,7 @@ const envSchema = z
     STORAGE_ACCESS_KEY: z.string().optional(),
     STORAGE_SECRET_KEY: z.string().optional(),
     GEMINI_API_KEY: z.string().optional(),
-    GEMINI_MODEL: z.string().default('gemini-2.5-flash'),
+    GEMINI_MODEL: z.string().default('gemini-3.5-flash-lite'),
     POD_OTP_TTL_MINUTES: z.coerce.number().int().min(1).default(15),
     POD_OTP_MAX_ATTEMPTS: z.coerce.number().int().min(1).default(5),
   })
