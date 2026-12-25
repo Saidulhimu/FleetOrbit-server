@@ -1,6 +1,10 @@
-// Fleet Orbit — Prisma Schema Foundation
-// Database: PostgreSQL (Neon recommended — pooled DATABASE_URL + direct DIRECT_URL)
-// Domain models will be added incrementally starting in Phase 2 (identity & sessions).
+// Fleet Orbit — Complete Prisma Schema (PostgreSQL / Neon)
+// Precision conventions:
+// - Weight: integer grams (weightG, maxWeightG)
+// - Volume: integer millilitres (volumeMl, maxVolumeMl)
+// - Money: BigInt paisa (BDT minor unit; serialized as strings in JSON DTOs)
+// - Distance: integer metres
+// - Timestamps: UTC DateTime
 
 generator client {
   provider = "prisma-client-js"
@@ -10,4 +14,775 @@ datasource db {
   provider  = "postgresql"
   url       = env("DATABASE_URL")
   directUrl = env("DIRECT_URL")
+}
+
+// ============================================================================
+// Enums
+// ============================================================================
+
+enum Role {
+  ADMIN
+  DISPATCHER
+  FLEET_MANAGER
+  DRIVER
+  CUSTOMER
+}
+
+enum LicenceClass {
+  LIGHT
+  MEDIUM
+  HEAVY
+}
+
+enum EmploymentStatus {
+  ACTIVE
+  ON_LEAVE
+  SUSPENDED
+  TERMINATED
+}
+
+enum DutyState {
+  ON_DUTY
+  OFF_DUTY
+  UNAVAILABLE
+}
+
+enum VehicleType {
+  VAN
+  PICKUP
+  TRUCK_SMALL
+  TRUCK_MEDIUM
+  TRUCK_HEAVY
+}
+
+enum VehicleState {
+  ACTIVE
+  IN_MAINTENANCE
+  RETIRED
+}
+
+enum ServiceType {
+  STANDARD
+  EXPRESS
+}
+
+enum ShipmentStatus {
+  PENDING_PAYMENT
+  CONFIRMED
+  ASSIGNED
+  PICKED_UP
+  IN_TRANSIT
+  OUT_FOR_DELIVERY
+  DELIVERED
+  FAILED_ATTEMPT
+  ON_HOLD
+  CANCELLED
+  RETURNED
+}
+
+enum TripStatus {
+  DRAFT
+  ASSIGNED
+  ACCEPTED
+  IN_PROGRESS
+  PAUSED
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum TripStopType {
+  PICKUP
+  DELIVERY
+}
+
+enum TripStopStatus {
+  PENDING
+  ARRIVED
+  COMPLETED
+  SKIPPED
+}
+
+enum AssignmentResponse {
+  PENDING
+  ACCEPTED
+  DECLINED
+}
+
+enum TrackingSource {
+  GPS
+  SIMULATED
+}
+
+enum MaintenanceType {
+  ROUTINE
+  REPAIR
+  INSPECTION
+  TYRE
+  ENGINE
+  ACCIDENT
+  OTHER
+}
+
+enum MaintenanceState {
+  REPORTED
+  SCHEDULED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  ONLINE
+  COD
+}
+
+enum PaymentStatus {
+  UNPAID
+  INITIATED
+  PENDING_VERIFICATION
+  PAID
+  FAILED
+  REFUND_PENDING
+  REFUNDED
+  REFUND_FAILED
+  COD_DUE
+  COD_COLLECTED
+  COD_SETTLED
+  COD_CANCELLED
+}
+
+enum ExceptionType {
+  DELAY
+  BREAKDOWN
+  ACCIDENT
+  RECEIVER_UNAVAILABLE
+  ADDRESS_ISSUE
+  DAMAGED_PACKAGE
+  OTHER
+}
+
+enum ExceptionStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+enum ProposalStatus {
+  PENDING
+  CONFIRMED
+  DISMISSED
+  EXPIRED
+}
+
+// ============================================================================
+// Identity & Sessions
+// ============================================================================
+
+model User {
+  id                 String   @id @default(cuid())
+  name               String
+  email              String   @unique
+  passwordHash       String
+  phone              String?
+  role               Role     @default(CUSTOMER)
+  isActive           Boolean  @default(true)
+  mustChangePassword Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  refreshTokens          RefreshToken[]
+  passwordResetTokens    PasswordResetToken[]
+  sentInvitations        StaffInvitation[]      @relation("InvitedBy")
+  driverProfile          DriverProfile?
+  shipments              Shipment[]             @relation("CustomerShipments")
+  dispatchedTrips        Trip[]                 @relation("DispatcherTrips")
+  tripShipmentsCreated   TripShipment[]         @relation("TripShipmentCreator")
+  assignmentsCreated     TripAssignment[]       @relation("AssignmentCreator")
+  shipmentStatusEvents   ShipmentStatusEvent[]
+  tripStatusEvents       TripStatusEvent[]
+  podOverrides           ProofOfDelivery[]      @relation("PodOverrideActor")
+  reportedMaintenance    Maintenance[]          @relation("MaintenanceReporter")
+  releasedMaintenance    Maintenance[]          @relation("MaintenanceReleaser")
+  createdPricingRates    PricingRate[]
+  auditLogs              AuditLog[]
+  notifications          Notification[]
+  exceptionsReported     OperationalException[] @relation("ExceptionReporter")
+  aiConversations        AiConversation[]
+  aiProposals            AiProposal[]
+  refundsProcessed       Refund[]               @relation("RefundProcessor")
+  supportTickets         SupportTicket[]
+
+  @@index([role, isActive])
+}
+
+model RefreshToken {
+  id            String    @id @default(cuid())
+  userId        String
+  tokenHash     String    @unique
+  familyId      String
+  expiresAt     DateTime
+  revokedAt     DateTime?
+  rotatedFromId String?
+  lastUsedAt    DateTime?
+  createdAt     DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([familyId])
+}
+
+model StaffInvitation {
+  id          String    @id @default(cuid())
+  email       String
+  name        String
+  role        Role
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  invitedById String
+  createdAt   DateTime  @default(now())
+
+  invitedBy User @relation("InvitedBy", fields: [invitedById], references: [id])
+
+  @@index([email])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ============================================================================
+// Fleet Assets & Drivers
+// ============================================================================
+
+model DriverProfile {
+  id               String           @id @default(cuid())
+  userId           String           @unique
+  licenceNo        String           @unique
+  licenceClass     LicenceClass
+  licenceExpiry    DateTime
+  employmentStatus EmploymentStatus @default(ACTIVE)
+  dutyState        DutyState        @default(ON_DUTY)
+  emergencyContact String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trips           Trip[]
+  tripAssignments TripAssignment[]
+  trackingEvents  TrackingEvent[]
+  pods            ProofOfDelivery[]
+
+  @@index([dutyState, licenceExpiry])
+}
+
+model Vehicle {
+  id                 String       @id @default(cuid())
+  regNo              String       @unique
+  name               String
+  type               VehicleType
+  make               String
+  model              String
+  requiredLicence    LicenceClass @default(LIGHT)
+  maxWeightG         Int
+  maxVolumeMl        Int
+  state              VehicleState @default(ACTIVE)
+  odometerKm         Int          @default(0)
+  nextServiceOdoKm   Int?
+  nextServiceDate    DateTime?
+  registrationExpiry DateTime?
+  insuranceExpiry    DateTime?
+  inspectionExpiry   DateTime?
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  trips           Trip[]
+  tripAssignments TripAssignment[]
+  maintenance     Maintenance[]
+
+  @@index([state])
+}
+
+model Maintenance {
+  id              String           @id @default(cuid())
+  vehicleId       String
+  reportedById    String
+  type            MaintenanceType
+  description     String
+  state           MaintenanceState @default(SCHEDULED)
+  dueDate         DateTime?
+  dueOdometerKm   Int?
+  startedAt       DateTime?
+  completedAt     DateTime?
+  costPaisa       BigInt           @default(0)
+  serviceProvider String?
+  notes           String?
+  releasedById    String?
+  releasedAt      DateTime?
+  releaseNotes    String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  vehicle    Vehicle @relation(fields: [vehicleId], references: [id])
+  reportedBy User    @relation("MaintenanceReporter", fields: [reportedById], references: [id])
+  releasedBy User?   @relation("MaintenanceReleaser", fields: [releasedById], references: [id])
+
+  @@index([vehicleId, state])
+}
+
+// ============================================================================
+// Pricing & Shipments
+// ============================================================================
+
+model PricingRate {
+  id             String      @id @default(cuid())
+  name           String
+  serviceType    ServiceType @default(STANDARD)
+  baseFeePaisa   BigInt
+  perKmPaisa     BigInt
+  perKgPaisa     BigInt
+  dimDivisorMl   Int         @default(5)
+  currency       String      @default("BDT")
+  isActive       Boolean     @default(true)
+  effectiveFrom  DateTime    @default(now())
+  effectiveTo    DateTime?
+  createdById    String
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  createdBy User @relation(fields: [createdById], references: [id])
+
+  @@index([serviceType, isActive])
+}
+
+model Shipment {
+  id               String         @id @default(cuid())
+  trackingCode     String         @unique
+  customerId       String
+  serviceType      ServiceType    @default(STANDARD)
+  status           ShipmentStatus @default(PENDING_PAYMENT)
+  paymentMethod    PaymentMethod  @default(ONLINE)
+  paymentStatus    PaymentStatus  @default(UNPAID)
+
+  pickupAddress    String
+  pickupCity       String
+  pickupLat        Float
+  pickupLng        Float
+
+  dropoffAddress   String
+  dropoffCity      String
+  dropoffLat       Float
+  dropoffLng       Float
+
+  receiverName     String
+  receiverPhone    String
+  description      String
+  packageCount     Int            @default(1)
+  weightG          Int
+  volumeMl         Int
+  specialNotes     String?
+
+  pricePaisa       BigInt
+  currency         String         @default("BDT")
+  pricingSnapshot  Json
+  estimatedDistM   Int
+  billableWeightG  Int
+
+  requestedDate    DateTime?
+  deliveredAt      DateTime?
+  cancelledAt      DateTime?
+  cancelReason     String?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  customer      User                  @relation("CustomerShipments", fields: [customerId], references: [id])
+  tripLinks     TripShipment[]
+  stopLinks     TripStop[]
+  statusEvents  ShipmentStatusEvent[]
+  pod           ProofOfDelivery?
+  payments      Payment[]
+  exceptions    OperationalException[]
+  supportTickets SupportTicket[]
+
+  @@index([status, createdAt])
+  @@index([customerId, createdAt])
+}
+
+// ============================================================================
+// Trips, Stops & Assignments
+// ============================================================================
+
+model Trip {
+  id             String     @id @default(cuid())
+  code           String     @unique
+  dispatcherId   String
+  driverId       String?
+  vehicleId      String?
+  status         TripStatus @default(DRAFT)
+  plannedStartAt DateTime?
+  plannedEndAt   DateTime?
+  startedAt      DateTime?
+  completedAt    DateTime?
+  startOdoKm     Int?
+  endOdoKm       Int?
+  notes          String?
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+
+  dispatcher     User                   @relation("DispatcherTrips", fields: [dispatcherId], references: [id])
+  driver         DriverProfile?         @relation(fields: [driverId], references: [id])
+  vehicle        Vehicle?               @relation(fields: [vehicleId], references: [id])
+  shipments      TripShipment[]
+  stops          TripStop[]
+  assignments    TripAssignment[]
+  statusEvents   TripStatusEvent[]
+  trackingEvents TrackingEvent[]
+  pods           ProofOfDelivery[]
+  exceptions     OperationalException[]
+
+  @@index([status, plannedStartAt])
+  @@index([driverId, status])
+  @@index([vehicleId, status])
+}
+
+model TripShipment {
+  id             String    @id @default(cuid())
+  tripId         String
+  shipmentId     String
+  assignedAt     DateTime  @default(now())
+  releasedAt     DateTime?
+  releasedReason String?
+  createdById    String
+
+  trip      Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  shipment  Shipment @relation(fields: [shipmentId], references: [id])
+  createdBy User     @relation("TripShipmentCreator", fields: [createdById], references: [id])
+
+  @@index([tripId, releasedAt])
+  @@index([shipmentId, releasedAt])
+}
+
+model TripStop {
+  id          String         @id @default(cuid())
+  tripId      String
+  shipmentId  String
+  sequence    Int
+  type        TripStopType
+  address     String
+  city        String
+  lat         Float
+  lng         Float
+  status      TripStopStatus @default(PENDING)
+  arrivedAt   DateTime?
+  completedAt DateTime?
+  notes       String?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  trip     Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  shipment Shipment @relation(fields: [shipmentId], references: [id])
+
+  @@unique([tripId, sequence])
+  @@index([tripId, shipmentId])
+}
+
+model TripAssignment {
+  id            String             @id @default(cuid())
+  tripId        String
+  driverId      String
+  vehicleId     String
+  assignedById  String
+  assignedAt    DateTime           @default(now())
+  respondedAt   DateTime?
+  response      AssignmentResponse @default(PENDING)
+  declineReason String?
+  releasedAt    DateTime?
+  releaseReason String?
+
+  trip       Trip          @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  driver     DriverProfile @relation(fields: [driverId], references: [id])
+  vehicle    Vehicle       @relation(fields: [vehicleId], references: [id])
+  assignedBy User          @relation("AssignmentCreator", fields: [assignedById], references: [id])
+
+  @@index([tripId, assignedAt])
+  @@index([driverId, response])
+}
+
+// ============================================================================
+// Immutable Status History & Tracking
+// ============================================================================
+
+model ShipmentStatusEvent {
+  id         String          @id @default(cuid())
+  shipmentId String
+  fromStatus ShipmentStatus?
+  toStatus   ShipmentStatus
+  actorId    String
+  reason     String?
+  metadata   Json?
+  createdAt  DateTime        @default(now())
+
+  shipment Shipment @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  actor    User     @relation(fields: [actorId], references: [id])
+
+  @@index([shipmentId, createdAt])
+}
+
+model TripStatusEvent {
+  id         String      @id @default(cuid())
+  tripId     String
+  fromStatus TripStatus?
+  toStatus   TripStatus
+  actorId    String
+  reason     String?
+  metadata   Json?
+  createdAt  DateTime    @default(now())
+
+  trip  Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  actor User @relation(fields: [actorId], references: [id])
+
+  @@index([tripId, createdAt])
+}
+
+model TrackingEvent {
+  id         String         @id @default(cuid())
+  tripId     String
+  driverId   String
+  lat        Float
+  lng        Float
+  accuracyM  Float?
+  speedMps   Float?
+  heading    Float?
+  source     TrackingSource @default(GPS)
+  recordedAt DateTime
+  receivedAt DateTime       @default(now())
+
+  trip   Trip          @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  driver DriverProfile @relation(fields: [driverId], references: [id])
+
+  @@index([tripId, recordedAt])
+}
+
+// ============================================================================
+// Proof of Delivery, Exceptions & Support
+// ============================================================================
+
+model ProofOfDelivery {
+  id                 String    @id @default(cuid())
+  shipmentId         String    @unique
+  tripId             String
+  driverId           String?
+  receiverName       String?
+  otpHash            String?
+  otpExpiresAt       DateTime?
+  otpAttempts        Int       @default(0)
+  otpLockedAt        DateTime?
+  otpVerifiedAt      DateTime?
+  photoObjectKey     String?
+  signatureObjectKey String?
+  deliveredAt        DateTime?
+  overrideReason     String?
+  overrideById       String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  shipment   Shipment       @relation(fields: [shipmentId], references: [id], onDelete: Cascade)
+  trip       Trip           @relation(fields: [tripId], references: [id])
+  driver     DriverProfile? @relation(fields: [driverId], references: [id])
+  overrideBy User?          @relation("PodOverrideActor", fields: [overrideById], references: [id])
+}
+
+model OperationalException {
+  id           String          @id @default(cuid())
+  type         ExceptionType
+  status       ExceptionStatus @default(OPEN)
+  description  String
+  tripId       String?
+  shipmentId   String?
+  reportedById String
+  lat          Float?
+  lng          Float?
+  resolution   String?
+  resolvedAt   DateTime?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  trip       Trip?     @relation(fields: [tripId], references: [id])
+  shipment   Shipment? @relation(fields: [shipmentId], references: [id])
+  reportedBy User      @relation("ExceptionReporter", fields: [reportedById], references: [id])
+
+  @@index([status, createdAt])
+}
+
+model SupportTicket {
+  id         String   @id @default(cuid())
+  customerId String
+  shipmentId String?
+  subject    String
+  message    String
+  status     String   @default("OPEN")
+  response   String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  customer User      @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  shipment Shipment? @relation(fields: [shipmentId], references: [id])
+
+  @@index([customerId, createdAt])
+}
+
+// ============================================================================
+// Payments & Refunds
+// ============================================================================
+
+model Payment {
+  id                  String        @id @default(cuid())
+  shipmentId          String
+  provider            String        @default("sslcommerz")
+  merchantTranId      String        @unique
+  providerTranId      String?
+  validationId        String?
+  amountPaisa         BigInt
+  refundedAmountPaisa BigInt        @default(0)
+  currency            String        @default("BDT")
+  method              PaymentMethod
+  status              PaymentStatus @default(INITIATED)
+  paidAt              DateTime?
+  collectedAt         DateTime?
+  settledAt           DateTime?
+  metadata            Json?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  shipment Shipment       @relation(fields: [shipmentId], references: [id])
+  events   PaymentEvent[]
+  refunds  Refund[]
+
+  @@index([shipmentId, createdAt])
+  @@index([status])
+}
+
+model PaymentEvent {
+  id          String   @id @default(cuid())
+  paymentId   String
+  eventKey    String   @unique
+  eventType   String
+  status      String
+  rawMetadata Json?
+  createdAt   DateTime @default(now())
+
+  payment Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@index([paymentId, createdAt])
+}
+
+model Refund {
+  id               String   @id @default(cuid())
+  paymentId        String
+  processedById    String
+  amountPaisa      BigInt
+  currency         String   @default("BDT")
+  reason           String
+  providerRefundId String?
+  status           String   @default("REFUNDED")
+  createdAt        DateTime @default(now())
+
+  payment     Payment @relation(fields: [paymentId], references: [id])
+  processedBy User    @relation("RefundProcessor", fields: [processedById], references: [id])
+
+  @@index([paymentId, createdAt])
+}
+
+// ============================================================================
+// Audit, Notifications & OrbitAI
+// ============================================================================
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  actorId      String
+  action       String
+  resourceType String
+  resourceId   String
+  reason       String?
+  requestId    String?
+  metadata     Json?
+  createdAt    DateTime @default(now())
+
+  actor User @relation(fields: [actorId], references: [id])
+
+  @@index([resourceType, resourceId])
+  @@index([createdAt])
+}
+
+model Notification {
+  id           String    @id @default(cuid())
+  userId       String
+  type         String
+  title        String
+  body         String
+  resourceType String?
+  resourceId   String?
+  readAt       DateTime?
+  createdAt    DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+}
+
+model AiConversation {
+  id        String      @id @default(cuid())
+  userId    String
+  role      Role
+  title     String
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages  AiMessage[]
+  proposals AiProposal[]
+
+  @@index([userId, updatedAt])
+}
+
+model AiMessage {
+  id             String   @id @default(cuid())
+  conversationId String
+  sender         String
+  content        String
+  toolCalls      Json?
+  createdAt      DateTime @default(now())
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model AiProposal {
+  id             String         @id @default(cuid())
+  conversationId String
+  userId         String
+  actionType     String
+  title          String
+  summary        String
+  payload        Json
+  status         ProposalStatus @default(PENDING)
+  confirmedAt    DateTime?
+  createdAt      DateTime       @default(now())
+
+  conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
 }
