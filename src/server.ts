@@ -1,23 +1,28 @@
+import { createServer } from 'node:http';
 import { createApp } from './app';
 import { disconnectDatabase } from './config/database';
 import { env } from './config/env';
+import { initSocketServer } from './sockets/socketServer';
 import { logger } from './utils/logger';
 
 const app = createApp();
+const httpServer = createServer(app);
+initSocketServer(httpServer);
 
-const server = app.listen(env.PORT, () => {
-  logger.info('Fleet Orbit API server started', {
+httpServer.listen(env.PORT, () => {
+  logger.info('Fleet Orbit API & Socket.IO server started', {
     port: env.PORT,
     environment: env.NODE_ENV,
     currency: env.DEFAULT_CURRENCY,
     webOrigin: env.WEB_ORIGIN,
+    gpsSimulatorEnabled: env.GPS_SIMULATOR_ENABLED,
   });
 });
 
 async function shutdown(signal: string): Promise<void> {
   logger.info('Shutting down Fleet Orbit API server', { signal });
 
-  server.close(async (closeError) => {
+  httpServer.close(async (closeError) => {
     if (closeError) {
       logger.error('Error while closing HTTP server', { message: closeError.message });
     }
