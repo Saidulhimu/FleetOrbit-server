@@ -1,6 +1,6 @@
 import { Role, ShipmentStatus, TrackingSource, TripStatus } from '@prisma/client';
 import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { getPrismaClient } from '../../config/database';
 import { env } from '../../config/env';
@@ -217,6 +217,12 @@ trackingRouter.get(
     }
     if (actor.role === Role.CUSTOMER && shipment.customerId !== actor.id) {
       throw new AppError({ statusCode: 404, code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
+    }
+    if (actor.role === Role.DRIVER) {
+      const assigned = shipment.tripLinks.some((link) => link.trip.driverId === actor.driverProfileId);
+      if (!assigned) {
+        throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Not assigned to this shipment.' });
+      }
     }
 
     const activeLink = shipment.tripLinks[0] ?? null;

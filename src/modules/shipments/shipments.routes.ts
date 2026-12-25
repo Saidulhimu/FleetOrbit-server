@@ -1,6 +1,6 @@
 import { PaymentMethod, PaymentStatus, Role, ServiceType, ShipmentStatus } from '@prisma/client';
 import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { getPrismaClient } from '../../config/database';
 import { generateTrackingCode } from '../../core/crypto';
@@ -308,8 +308,26 @@ shipmentsRouter.get(
     const query = listShipmentsQuerySchema.parse(req.query);
     const { skip, take } = toSkipTake(query);
 
+    if (actor.role === Role.FLEET_MANAGER) {
+      throw new AppError({
+        statusCode: 403,
+        code: 'FORBIDDEN',
+        message: 'Fleet Managers cannot access full customer shipment records.',
+      });
+    }
+
     const where = {
       ...(actor.role === Role.CUSTOMER ? { customerId: actor.id } : {}),
+      ...(actor.role === Role.DRIVER
+        ? {
+            tripLinks: {
+              some: {
+                releasedAt: null,
+                trip: { driverId: actor.driverProfileId ?? '__none__' },
+              },
+            },
+          }
+        : {}),
       ...(query.status ? { status: query.status } : {}),
       ...(query.unassignedOnly === 'true'
         ? { status: ShipmentStatus.CONFIRMED, tripLinks: { none: { releasedAt: null } } }
@@ -415,6 +433,14 @@ shipmentsRouter.patch(
     const existing = await prisma.shipment.findUnique({ where: { id } });
     if (!existing) {
       throw new AppError({ statusCode: 404, code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
+    }
+
+    if (actor.role === Role.DRIVER || actor.role === Role.FLEET_MANAGER) {
+      throw new AppError({
+        statusCode: 403,
+        code: 'FORBIDDEN',
+        message: 'You do not have permission to modify shipment details.',
+      });
     }
 
     if (actor.role === Role.CUSTOMER && existing.customerId !== actor.id) {
@@ -550,9 +576,28 @@ shipmentsRouter.post(
       });
     }
 
-    const existing = await prisma.shipment.findUnique({ where: { id } });
+    const existing = await prisma.shipment.findUnique({
+      where: { id },
+      include: {
+        tripLinks: {
+          where: { releasedAt: null },
+          include: { trip: { select: { driverId: true } } },
+        },
+      },
+    });
     if (!existing) {
       throw new AppError({ statusCode: 404, code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
+    }
+
+    if (actor.role === Role.DRIVER) {
+      const assigned = existing.tripLinks.some((link) => link.trip.driverId === actor.driverProfileId);
+      if (!assigned) {
+        throw new AppError({
+          statusCode: 403,
+          code: 'FORBIDDEN',
+          message: 'Drivers can only update shipments assigned to their active trip.',
+        });
+      }
     }
 
     assertShipmentTransition(existing.status, input.toStatus);

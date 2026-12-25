@@ -263,8 +263,26 @@ paymentsRouter.post(
     const input = codActionSchema.parse(req.body);
     const prisma = requireDb();
 
-    const shipment = await prisma.shipment.findUnique({ where: { id } });
+    const shipment = await prisma.shipment.findUnique({
+      where: { id },
+      include: {
+        tripLinks: {
+          where: { releasedAt: null },
+          include: { trip: { select: { driverId: true } } },
+        },
+      },
+    });
     if (!shipment) throw new AppError({ statusCode: 404, code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
+    if (actor.role === Role.DRIVER) {
+      const assigned = shipment.tripLinks.some((link) => link.trip.driverId === actor.driverProfileId);
+      if (!assigned) {
+        throw new AppError({
+          statusCode: 403,
+          code: 'FORBIDDEN',
+          message: 'Drivers can only collect COD for shipments assigned to their trip.',
+        });
+      }
+    }
     assertPaymentTransition(shipment.paymentStatus, PaymentStatus.COD_COLLECTED);
 
     const updated = await prisma.$transaction(async (tx) => {

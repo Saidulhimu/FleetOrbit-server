@@ -1,7 +1,7 @@
 import { GoogleGenAI } from '@google/genai';
 import { ProposalStatus, Role, ShipmentStatus, VehicleState } from '@prisma/client';
 import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { getPrismaClient } from '../../config/database';
 import { env } from '../../config/env';

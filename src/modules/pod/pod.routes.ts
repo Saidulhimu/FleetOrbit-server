@@ -291,13 +291,25 @@ podRouter.get(
 
     const shipment = await prisma.shipment.findUnique({
       where: { id: shipmentId },
-      include: { pod: true },
+      include: {
+        pod: true,
+        tripLinks: {
+          where: { releasedAt: null },
+          include: { trip: { select: { driverId: true } } },
+        },
+      },
     });
     if (!shipment) {
       throw new AppError({ statusCode: 404, code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
     }
     if (actor.role === Role.CUSTOMER && shipment.customerId !== actor.id) {
       throw new AppError({ statusCode: 404, code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
+    }
+    if (actor.role === Role.DRIVER) {
+      const assigned = shipment.tripLinks.some((link) => link.trip.driverId === actor.driverProfileId);
+      if (!assigned) {
+        throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Not assigned to this shipment.' });
+      }
     }
 
     if (!shipment.pod) {
@@ -325,6 +337,7 @@ export const invoicesRouter = Router();
 invoicesRouter.get(
   '/:shipmentId',
   requireAuth,
+  requireRole(Role.ADMIN, Role.DISPATCHER, Role.CUSTOMER),
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const actor = requireAuthUser(req);
     const shipmentId = String(req.params.shipmentId);

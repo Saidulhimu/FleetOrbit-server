@@ -31,6 +31,7 @@ export const supportRouter = Router();
 supportRouter.get(
   '/',
   requireAuth,
+  requireRole(Role.ADMIN, Role.DISPATCHER, Role.CUSTOMER),
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const actor = requireAuthUser(req);
     const prisma = requireDb();
