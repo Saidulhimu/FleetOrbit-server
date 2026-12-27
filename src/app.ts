@@ -30,6 +30,7 @@ import { vehiclesRouter } from './modules/vehicles/vehicles.routes';
 export function createApp(): Express {
   const app = express();
 
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(requestIdMiddleware);
   app.use(helmet());

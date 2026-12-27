@@ -10,9 +10,12 @@ export interface AuthUser {
   id: string;
   email: string;
   name: string;
+  phone: string | null;
   role: Role;
+  isActive: boolean;
   mustChangePassword: boolean;
   driverProfileId: string | null;
+  createdAt: Date;
 }
 
 export interface AuthenticatedRequest extends Request {
@@ -75,9 +78,11 @@ export async function requireAuth(
         id: true,
         email: true,
         name: true,
+        phone: true,
         role: true,
         isActive: true,
         mustChangePassword: true,
+        createdAt: true,
         driverProfile: { select: { id: true } },
       },
     });
@@ -94,9 +99,12 @@ export async function requireAuth(
       id: user.id,
       email: user.email,
       name: user.name,
+      phone: user.phone,
       role: user.role,
+      isActive: user.isActive,
       mustChangePassword: user.mustChangePassword,
       driverProfileId: user.driverProfile?.id ?? null,
+      createdAt: user.createdAt,
     };
 
     next();

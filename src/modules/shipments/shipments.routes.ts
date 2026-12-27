@@ -120,6 +120,7 @@ pricingRouter.get(
   asyncHandler(async (_req, res) => {
     const prisma = requireDb();
     const rates = await prisma.pricingRate.findMany({ orderBy: { createdAt: 'desc' } });
+    res.set('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=600');
     sendSuccess(res, rates);
   }),
 );

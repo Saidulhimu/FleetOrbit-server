@@ -8,7 +8,6 @@ import {
   acceptStaffInvitation,
   changePassword,
   createStaffInvitation,
-  getCurrentUserProfile,
   loginUser,
   logoutSession,
   registerCustomer,
@@ -27,9 +26,11 @@ import {
   resetPasswordSchema,
 } from './auth.validation';
 
-function buildCookieOptions(expires: Date): CookieOptions {
+const SESSION_HINT_COOKIE = 'fo_session';
+
+function buildCookieOptions(expires: Date, httpOnly = true): CookieOptions {
   return {
-    httpOnly: true,
+    httpOnly,
     secure: env.NODE_ENV === 'production',
     sameSite: env.COOKIE_SAME_SITE,
     path: '/',
@@ -40,11 +41,14 @@ function buildCookieOptions(expires: Date): CookieOptions {
 function setSessionCookies(res: Response, tokens: SessionTokens): void {
   res.cookie(ACCESS_COOKIE_NAME, tokens.accessToken, buildCookieOptions(tokens.accessExpiresAt));
   res.cookie(REFRESH_COOKIE_NAME, tokens.refreshToken, buildCookieOptions(tokens.refreshExpiresAt));
+  // Non-sensitive boolean hint so public marketing pages skip redundant 401 auth checks for guests.
+  res.cookie(SESSION_HINT_COOKIE, '1', buildCookieOptions(tokens.refreshExpiresAt, false));
 }
 
 function clearSessionCookies(res: Response): void {
   res.clearCookie(ACCESS_COOKIE_NAME, { path: '/' });
   res.clearCookie(REFRESH_COOKIE_NAME, { path: '/' });
+  res.clearCookie(SESSION_HINT_COOKIE, { path: '/' });
 }
 
 export async function registerHandler(req: Request, res: Response): Promise<void> {
@@ -80,8 +84,9 @@ export async function logoutHandler(req: Request, res: Response): Promise<void> 
 
 export async function meHandler(req: AuthenticatedRequest, res: Response): Promise<void> {
   const actor = requireAuthUser(req);
-  const user = await getCurrentUserProfile(actor.id);
-  sendSuccess(res, { user });
+  const refreshExpiresAt = new Date(Date.now() + env.REFRESH_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000);
+  res.cookie(SESSION_HINT_COOKIE, '1', buildCookieOptions(refreshExpiresAt, false));
+  sendSuccess(res, { user: actor });
 }
 
 export async function forgotPasswordHandler(req: Request, res: Response): Promise<void> {
