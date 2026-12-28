@@ -1,7 +1,7 @@
 import { Role, ShipmentStatus } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
-import { getPrismaClient } from '../../config/database';
+import { requireDb } from '../../config/database';
 import { env } from '../../config/env';
 import { generateSixDigitOtp, safeEqualHex, sha256Hex } from '../../core/crypto';
 import { assertShipmentTransition } from '../../core/stateMachines';
@@ -15,18 +15,6 @@ import { recordAuditLog } from '../../utils/audit';
 import { AppError } from '../../utils/appError';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { sendSuccess } from '../../utils/response';
-
-function requireDb() {
-  const prisma = getPrismaClient();
-  if (!prisma) {
-    throw new AppError({
-      statusCode: 503,
-      code: 'DATABASE_NOT_CONFIGURED',
-      message: 'Database is not configured yet.',
-    });
-  }
-  return prisma;
-}
 
 const verifyPodSchema = z.object({
   otp: z.string().regex(/^\d{6}$/, 'OTP must be exactly 6 digits.'),

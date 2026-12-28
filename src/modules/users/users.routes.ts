@@ -1,7 +1,7 @@
 import { Role } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
-import { getPrismaClient } from '../../config/database';
+import { requireDb } from '../../config/database';
 import {
   requireAuth,
   requireAuthUser,
@@ -15,18 +15,6 @@ import { paginationQuerySchema, toSkipTake } from '../../utils/pagination';
 import { sendSuccess } from '../../utils/response';
 import { createStaffInvitation } from '../auth/auth.service';
 import { createInvitationSchema } from '../auth/auth.validation';
-
-function requireDb() {
-  const prisma = getPrismaClient();
-  if (!prisma) {
-    throw new AppError({
-      statusCode: 503,
-      code: 'DATABASE_NOT_CONFIGURED',
-      message: 'Database is not configured yet.',
-    });
-  }
-  return prisma;
-}
 
 const listUsersQuerySchema = paginationQuerySchema.extend({
   role: z.nativeEnum(Role).optional(),

@@ -1,7 +1,7 @@
 import { LicenceClass, Role, VehicleState, VehicleType } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
-import { getPrismaClient } from '../../config/database';
+import { requireDb } from '../../config/database';
 import { ACTIVE_TRIP_STATUSES } from '../../core/constants';
 import { evaluateLoad } from '../../core/capacity';
 import {
@@ -15,18 +15,6 @@ import { AppError } from '../../utils/appError';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { paginationQuerySchema, toSkipTake } from '../../utils/pagination';
 import { sendSuccess } from '../../utils/response';
-
-function requireDb() {
-  const prisma = getPrismaClient();
-  if (!prisma) {
-    throw new AppError({
-      statusCode: 503,
-      code: 'DATABASE_NOT_CONFIGURED',
-      message: 'Database is not configured yet.',
-    });
-  }
-  return prisma;
-}
 
 const createVehicleSchema = z.object({
   regNo: z

@@ -1,23 +1,10 @@
 import { PaymentStatus, Role, ShipmentStatus, TripStatus, VehicleState } from '@prisma/client';
 import { Router } from 'express';
-import { getPrismaClient } from '../../config/database';
+import { requireDb } from '../../config/database';
 import { ACTIVE_TRIP_STATUSES } from '../../core/constants';
 import { requireAuth, requireRole } from '../../middleware/auth';
-import { AppError } from '../../utils/appError';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { sendSuccess } from '../../utils/response';
-
-function requireDb() {
-  const prisma = getPrismaClient();
-  if (!prisma) {
-    throw new AppError({
-      statusCode: 503,
-      code: 'DATABASE_NOT_CONFIGURED',
-      message: 'Database is not configured yet.',
-    });
-  }
-  return prisma;
-}
 
 export const reportsRouter = Router();
 

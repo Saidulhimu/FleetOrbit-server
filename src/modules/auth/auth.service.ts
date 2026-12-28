@@ -1,5 +1,5 @@
 import { Role } from '@prisma/client';
-import { getPrismaClient } from '../../config/database';
+import { requireDb } from '../../config/database';
 import { env } from '../../config/env';
 import {
   generateOpaqueToken,
@@ -11,18 +11,6 @@ import {
 } from '../../core/crypto';
 import { recordAuditLog } from '../../utils/audit';
 import { AppError } from '../../utils/appError';
-
-function requireDb() {
-  const prisma = getPrismaClient();
-  if (!prisma) {
-    throw new AppError({
-      statusCode: 503,
-      code: 'DATABASE_NOT_CONFIGURED',
-      message: 'Database is not configured yet.',
-    });
-  }
-  return prisma;
-}
 
 export interface SessionTokens {
   accessToken: string;

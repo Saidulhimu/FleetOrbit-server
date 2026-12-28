@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { AppError } from '../utils/appError';
 import { env } from './env';
 
 let prismaInstance: PrismaClient | null = null;
@@ -20,6 +21,22 @@ export function getPrismaClient(): PrismaClient | null {
   }
 
   return prismaInstance;
+}
+
+/**
+ * Returns the active PrismaClient or throws a consistent 503 AppError when
+ * DATABASE_URL is not configured. Shared across all route and service modules.
+ */
+export function requireDb(): PrismaClient {
+  const prisma = getPrismaClient();
+  if (!prisma) {
+    throw new AppError({
+      statusCode: 503,
+      code: 'DATABASE_NOT_CONFIGURED',
+      message: 'Database is not configured yet.',
+    });
+  }
+  return prisma;
 }
 
 export type DatabaseReadiness =

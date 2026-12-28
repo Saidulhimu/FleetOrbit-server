@@ -3,7 +3,7 @@ import { ProposalStatus, Role, ShipmentStatus, VehicleState } from '@prisma/clie
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
-import { getPrismaClient } from '../../config/database';
+import { requireDb } from '../../config/database';
 import { env } from '../../config/env';
 import { ACTIVE_TRIP_STATUSES } from '../../core/constants';
 import { suggestLoadDeterministic } from '../../core/capacity';
@@ -12,18 +12,6 @@ import { recordAuditLog } from '../../utils/audit';
 import { AppError } from '../../utils/appError';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { sendSuccess } from '../../utils/response';
-
-function requireDb() {
-  const prisma = getPrismaClient();
-  if (!prisma) {
-    throw new AppError({
-      statusCode: 503,
-      code: 'DATABASE_NOT_CONFIGURED',
-      message: 'Database is not configured yet.',
-    });
-  }
-  return prisma;
-}
 
 const chatSchema = z.object({
   conversationId: z.string().optional(),
