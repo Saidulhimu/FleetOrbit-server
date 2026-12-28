@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import type { NextFunction, Request, Response } from 'express';
 import { ZodError } from 'zod';
 import { AppError } from '../utils/appError';
@@ -5,8 +6,8 @@ import { logger } from '../utils/logger';
 import { sendError } from '../utils/response';
 
 /**
- * Centralized error handler. Maps domain AppError and Zod validation errors to
- * stable error codes without leaking stack traces, SQL, or secrets.
+ * Centralized error handler. Maps domain AppError, Zod validation errors, and
+ * Prisma known request errors to stable HTTP codes without leaking internals.
  */
 export function errorHandlerMiddleware(
   error: unknown,
@@ -29,6 +30,26 @@ export function errorHandlerMiddleware(
       })),
     });
     return;
+  }
+
+  if (error instanceof Prisma.PrismaClientKnownRequestError) {
+    if (error.code === 'P2002') {
+      sendError(
+        res,
+        409,
+        'UNIQUE_CONSTRAINT_VIOLATION',
+        'A record with this unique value already exists.',
+      );
+      return;
+    }
+    if (error.code === 'P2025') {
+      sendError(res, 404, 'RECORD_NOT_FOUND', 'The requested record was not found.');
+      return;
+    }
+    if (error.code === 'P2003') {
+      sendError(res, 400, 'INVALID_REFERENCE', 'Referenced record does not exist.');
+      return;
+    }
   }
 
   const message = error instanceof Error ? error.message : 'Unexpected server error';

@@ -6,7 +6,12 @@ import { getPrismaClient } from '../../config/database';
 import { generateTrackingCode } from '../../core/crypto';
 import { calculateQuote } from '../../core/pricing';
 import { assertShipmentTransition } from '../../core/stateMachines';
-import { requireAuth, requireAuthUser, requireRole, type AuthenticatedRequest } from '../../middleware/auth';
+import {
+  requireAuth,
+  requireAuthUser,
+  requireRole,
+  type AuthenticatedRequest,
+} from '../../middleware/auth';
 import { recordAuditLog } from '../../utils/audit';
 import { AppError } from '../../utils/appError';
 import { asyncHandler } from '../../utils/asyncHandler';
@@ -16,7 +21,11 @@ import { sendSuccess } from '../../utils/response';
 function requireDb() {
   const prisma = getPrismaClient();
   if (!prisma) {
-    throw new AppError({ statusCode: 503, code: 'DATABASE_NOT_CONFIGURED', message: 'Database is not configured yet.' });
+    throw new AppError({
+      statusCode: 503,
+      code: 'DATABASE_NOT_CONFIGURED',
+      message: 'Database is not configured yet.',
+    });
   }
   return prisma;
 }
@@ -289,7 +298,9 @@ shipmentsRouter.post(
           fromStatus: null,
           toStatus: initialStatus,
           actorId: actor.id,
-          reason: isCod ? 'Booking confirmed with COD due' : 'Booking created awaiting payment verification',
+          reason: isCod
+            ? 'Booking confirmed with COD due'
+            : 'Booking created awaiting payment verification',
         },
       });
 
@@ -353,7 +364,9 @@ shipmentsRouter.get(
             where: { releasedAt: null },
             include: { trip: { select: { id: true, code: true, status: true } } },
           },
-          pod: { select: { id: true, deliveredAt: true, receiverName: true, overrideReason: true } },
+          pod: {
+            select: { id: true, deliveredAt: true, receiverName: true, overrideReason: true },
+          },
         },
         orderBy: { createdAt: query.sortOrder },
         skip,
@@ -402,11 +415,27 @@ shipmentsRouter.get(
     });
 
     if (!shipment) {
-      throw new AppError({ statusCode: 404, code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
+      throw new AppError({
+        statusCode: 404,
+        code: 'SHIPMENT_NOT_FOUND',
+        message: 'Shipment not found.',
+      });
+    }
+
+    if (actor.role === Role.FLEET_MANAGER) {
+      throw new AppError({
+        statusCode: 403,
+        code: 'FORBIDDEN',
+        message: 'Fleet Managers cannot access full customer shipment records.',
+      });
     }
 
     if (actor.role === Role.CUSTOMER && shipment.customerId !== actor.id) {
-      throw new AppError({ statusCode: 404, code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
+      throw new AppError({
+        statusCode: 404,
+        code: 'SHIPMENT_NOT_FOUND',
+        message: 'Shipment not found.',
+      });
     }
 
     if (actor.role === Role.DRIVER) {
@@ -414,7 +443,11 @@ shipmentsRouter.get(
         (link) => link.trip.driverId === actor.driverProfileId,
       );
       if (!assignedToDriver) {
-        throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Not assigned to this shipment.' });
+        throw new AppError({
+          statusCode: 403,
+          code: 'FORBIDDEN',
+          message: 'Not assigned to this shipment.',
+        });
       }
     }
 
@@ -433,7 +466,11 @@ shipmentsRouter.patch(
 
     const existing = await prisma.shipment.findUnique({ where: { id } });
     if (!existing) {
-      throw new AppError({ statusCode: 404, code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
+      throw new AppError({
+        statusCode: 404,
+        code: 'SHIPMENT_NOT_FOUND',
+        message: 'Shipment not found.',
+      });
     }
 
     if (actor.role === Role.DRIVER || actor.role === Role.FLEET_MANAGER) {
@@ -445,7 +482,11 @@ shipmentsRouter.patch(
     }
 
     if (actor.role === Role.CUSTOMER && existing.customerId !== actor.id) {
-      throw new AppError({ statusCode: 404, code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
+      throw new AppError({
+        statusCode: 404,
+        code: 'SHIPMENT_NOT_FOUND',
+        message: 'Shipment not found.',
+      });
     }
 
     if (
@@ -490,12 +531,20 @@ shipmentsRouter.post(
 
     const existing = await prisma.shipment.findUnique({ where: { id } });
     if (!existing) {
-      throw new AppError({ statusCode: 404, code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
+      throw new AppError({
+        statusCode: 404,
+        code: 'SHIPMENT_NOT_FOUND',
+        message: 'Shipment not found.',
+      });
     }
 
     if (actor.role === Role.CUSTOMER) {
       if (existing.customerId !== actor.id) {
-        throw new AppError({ statusCode: 404, code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
+        throw new AppError({
+          statusCode: 404,
+          code: 'SHIPMENT_NOT_FOUND',
+          message: 'Shipment not found.',
+        });
       }
       if (
         existing.status !== ShipmentStatus.PENDING_PAYMENT &&
@@ -508,7 +557,11 @@ shipmentsRouter.post(
         });
       }
     } else if (actor.role !== Role.ADMIN && actor.role !== Role.DISPATCHER) {
-      throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Not permitted to cancel this shipment.' });
+      throw new AppError({
+        statusCode: 403,
+        code: 'FORBIDDEN',
+        message: 'Not permitted to cancel this shipment.',
+      });
     }
 
     assertShipmentTransition(existing.status, ShipmentStatus.CANCELLED);
@@ -587,16 +640,35 @@ shipmentsRouter.post(
       },
     });
     if (!existing) {
-      throw new AppError({ statusCode: 404, code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
+      throw new AppError({
+        statusCode: 404,
+        code: 'SHIPMENT_NOT_FOUND',
+        message: 'Shipment not found.',
+      });
     }
 
     if (actor.role === Role.DRIVER) {
-      const assigned = existing.tripLinks.some((link) => link.trip.driverId === actor.driverProfileId);
+      const assigned = existing.tripLinks.some(
+        (link) => link.trip.driverId === actor.driverProfileId,
+      );
       if (!assigned) {
         throw new AppError({
           statusCode: 403,
           code: 'FORBIDDEN',
           message: 'Drivers can only update shipments assigned to their active trip.',
+        });
+      }
+      const driverAllowedStatuses = new Set<ShipmentStatus>([
+        ShipmentStatus.PICKED_UP,
+        ShipmentStatus.IN_TRANSIT,
+        ShipmentStatus.OUT_FOR_DELIVERY,
+        ShipmentStatus.FAILED_ATTEMPT,
+      ]);
+      if (!driverAllowedStatuses.has(input.toStatus)) {
+        throw new AppError({
+          statusCode: 403,
+          code: 'FORBIDDEN',
+          message: `Drivers cannot transition a shipment to ${input.toStatus}.`,
         });
       }
     }

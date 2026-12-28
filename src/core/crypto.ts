@@ -109,6 +109,11 @@ export function verifyToken(token: string, secret: string): SignedTokenPayload |
   }
 
   try {
+    const header = JSON.parse(base64UrlDecode(headerPart)) as { alg?: unknown; typ?: unknown };
+    if (header.alg !== 'HS256' || (header.typ !== undefined && header.typ !== 'JWT')) {
+      return null;
+    }
+
     const parsed = JSON.parse(base64UrlDecode(bodyPart)) as Partial<SignedTokenPayload>;
     if (
       typeof parsed.sub !== 'string' ||

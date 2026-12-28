@@ -18,7 +18,12 @@ import { ACTIVE_TRIP_STATUSES, isLicenceCompatible } from '../../core/constants'
 import { assertCapacity, evaluateLoad } from '../../core/capacity';
 import { generateTripCode } from '../../core/crypto';
 import { assertShipmentTransition, assertTripTransition } from '../../core/stateMachines';
-import { requireAuth, requireAuthUser, requireRole, type AuthenticatedRequest } from '../../middleware/auth';
+import {
+  requireAuth,
+  requireAuthUser,
+  requireRole,
+  type AuthenticatedRequest,
+} from '../../middleware/auth';
 import { createNotification, recordAuditLog } from '../../utils/audit';
 import { AppError } from '../../utils/appError';
 import { asyncHandler } from '../../utils/asyncHandler';
@@ -28,7 +33,11 @@ import { sendSuccess } from '../../utils/response';
 function requireDb() {
   const prisma = getPrismaClient();
   if (!prisma) {
-    throw new AppError({ statusCode: 503, code: 'DATABASE_NOT_CONFIGURED', message: 'Database is not configured yet.' });
+    throw new AppError({
+      statusCode: 503,
+      code: 'DATABASE_NOT_CONFIGURED',
+      message: 'Database is not configured yet.',
+    });
   }
   return prisma;
 }
@@ -154,11 +163,29 @@ tripsRouter.get(
       prisma.trip.findMany({
         where,
         include: {
-          vehicle: { select: { id: true, regNo: true, name: true, maxWeightG: true, maxVolumeMl: true, state: true } },
-          driver: { select: { id: true, licenceNo: true, licenceClass: true, user: { select: { id: true, name: true } } } },
+          vehicle: {
+            select: {
+              id: true,
+              regNo: true,
+              name: true,
+              maxWeightG: true,
+              maxVolumeMl: true,
+              state: true,
+            },
+          },
+          driver: {
+            select: {
+              id: true,
+              licenceNo: true,
+              licenceClass: true,
+              user: { select: { id: true, name: true } },
+            },
+          },
           shipments: {
             where: { releasedAt: null },
-            include: { shipment: { select: { id: true, weightG: true, volumeMl: true, status: true } } },
+            include: {
+              shipment: { select: { id: true, weightG: true, volumeMl: true, status: true } },
+            },
           },
           _count: { select: { stops: true } },
         },
@@ -282,10 +309,18 @@ tripsRouter.get(
     }
 
     if (actor.role === Role.DRIVER && trip.driverId !== actor.driverProfileId) {
-      throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'You can only view your assigned trips.' });
+      throw new AppError({
+        statusCode: 403,
+        code: 'FORBIDDEN',
+        message: 'You can only view your assigned trips.',
+      });
     }
     if (actor.role === Role.CUSTOMER) {
-      throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Customers cannot inspect internal trip manifests.' });
+      throw new AppError({
+        statusCode: 403,
+        code: 'FORBIDDEN',
+        message: 'Customers cannot inspect internal trip manifests.',
+      });
     }
 
     const loadSummary = trip.vehicle
@@ -349,7 +384,11 @@ tripsRouter.post(
       });
 
       if (incoming.length !== shipmentIds.length) {
-        throw new AppError({ statusCode: 404, code: 'SHIPMENT_NOT_FOUND', message: 'One or more shipments were not found.' });
+        throw new AppError({
+          statusCode: 404,
+          code: 'SHIPMENT_NOT_FOUND',
+          message: 'One or more shipments were not found.',
+        });
       }
 
       for (const shipment of incoming) {
@@ -371,10 +410,7 @@ tripsRouter.post(
 
       // BR-01, BR-02, BR-03: Re-check combined capacity if vehicle is attached.
       if (trip.vehicle) {
-        const combined = [
-          ...trip.shipments.map((link) => link.shipment),
-          ...incoming,
-        ];
+        const combined = [...trip.shipments.map((link) => link.shipment), ...incoming];
         assertCapacity(combined, trip.vehicle);
       }
 
@@ -444,15 +480,23 @@ tripsRouter.delete(
     const prisma = requireDb();
 
     await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT "id" FROM "Trip" WHERE "id" = ${tripId} FOR UPDATE`;
       const link = await tx.tripShipment.findFirst({
         where: { tripId, shipmentId, releasedAt: null },
         include: { shipment: true, trip: true },
       });
 
       if (!link) {
-        throw new AppError({ statusCode: 404, code: 'TRIP_SHIPMENT_NOT_FOUND', message: 'Active link not found.' });
+        throw new AppError({
+          statusCode: 404,
+          code: 'TRIP_SHIPMENT_NOT_FOUND',
+          message: 'Active link not found.',
+        });
       }
-      if (link.shipment.status !== ShipmentStatus.CONFIRMED && link.shipment.status !== ShipmentStatus.ASSIGNED) {
+      if (
+        link.shipment.status !== ShipmentStatus.CONFIRMED &&
+        link.shipment.status !== ShipmentStatus.ASSIGNED
+      ) {
         throw new AppError({
           statusCode: 409,
           code: 'SHIPMENT_ALREADY_PICKED_UP',
@@ -499,13 +543,21 @@ tripsRouter.post(
     await prisma.$transaction(async (tx) => {
       const existingStops = await tx.tripStop.findMany({ where: { tripId } });
       if (existingStops.length !== stops.length) {
-        throw new AppError({ statusCode: 422, code: 'INVALID_STOP_COUNT', message: 'Provide all trip stops.' });
+        throw new AppError({
+          statusCode: 422,
+          code: 'INVALID_STOP_COUNT',
+          message: 'Provide all trip stops.',
+        });
       }
 
       const sequenceMap = new Map(stops.map((s) => [s.id, s.sequence]));
       const uniqueSequences = new Set(stops.map((s) => s.sequence));
       if (uniqueSequences.size !== stops.length) {
-        throw new AppError({ statusCode: 422, code: 'DUPLICATE_SEQUENCE', message: 'Stop sequences must be unique.' });
+        throw new AppError({
+          statusCode: 422,
+          code: 'DUPLICATE_SEQUENCE',
+          message: 'Stop sequences must be unique.',
+        });
       }
 
       // FR-TRP-04: Validate pickup stop sequence precedes delivery stop sequence for every shipment.
@@ -514,7 +566,11 @@ tripsRouter.post(
       for (const stop of existingStops) {
         const seq = sequenceMap.get(stop.id);
         if (!seq) {
-          throw new AppError({ statusCode: 422, code: 'MISSING_STOP', message: `Missing stop ${stop.id}.` });
+          throw new AppError({
+            statusCode: 422,
+            code: 'MISSING_STOP',
+            message: `Missing stop ${stop.id}.`,
+          });
         }
         if (stop.type === TripStopType.PICKUP) pickupSeq.set(stop.shipmentId, seq);
         else deliverySeq.set(stop.shipmentId, seq);
@@ -542,7 +598,10 @@ tripsRouter.post(
       }
     });
 
-    const refreshed = await prisma.tripStop.findMany({ where: { tripId }, orderBy: { sequence: 'asc' } });
+    const refreshed = await prisma.tripStop.findMany({
+      where: { tripId },
+      orderBy: { sequence: 'asc' },
+    });
     sendSuccess(res, refreshed);
   }),
 );
@@ -589,7 +648,9 @@ tripsRouter.post(
       const [vehicle, driver] = await Promise.all([
         tx.vehicle.findUnique({
           where: { id: vehicleId },
-          include: { trips: { where: { status: { in: [...ACTIVE_TRIP_STATUSES] }, id: { not: tripId } } } },
+          include: {
+            trips: { where: { status: { in: [...ACTIVE_TRIP_STATUSES] }, id: { not: tripId } } },
+          },
         }),
         tx.driverProfile.findUnique({
           where: { id: driverId },
@@ -600,13 +661,26 @@ tripsRouter.post(
         }),
       ]);
 
-      if (!vehicle) throw new AppError({ statusCode: 404, code: 'VEHICLE_NOT_FOUND', message: 'Vehicle not found.' });
-      if (!driver) throw new AppError({ statusCode: 404, code: 'DRIVER_NOT_FOUND', message: 'Driver not found.' });
+      if (!vehicle)
+        throw new AppError({
+          statusCode: 404,
+          code: 'VEHICLE_NOT_FOUND',
+          message: 'Vehicle not found.',
+        });
+      if (!driver)
+        throw new AppError({
+          statusCode: 404,
+          code: 'DRIVER_NOT_FOUND',
+          message: 'Driver not found.',
+        });
 
       if (vehicle.state !== VehicleState.ACTIVE) {
         throw new AppError({
           statusCode: 422,
-          code: vehicle.state === VehicleState.IN_MAINTENANCE ? 'VEHICLE_IN_MAINTENANCE' : 'VEHICLE_RETIRED',
+          code:
+            vehicle.state === VehicleState.IN_MAINTENANCE
+              ? 'VEHICLE_IN_MAINTENANCE'
+              : 'VEHICLE_RETIRED',
           message: `Vehicle is ${vehicle.state} and cannot be assigned.`,
         });
       }
@@ -619,13 +693,25 @@ tripsRouter.post(
       }
 
       if (!driver.user.isActive || driver.employmentStatus !== EmploymentStatus.ACTIVE) {
-        throw new AppError({ statusCode: 422, code: 'DRIVER_INACTIVE', message: 'Driver is not active.' });
+        throw new AppError({
+          statusCode: 422,
+          code: 'DRIVER_INACTIVE',
+          message: 'Driver is not active.',
+        });
       }
       if (driver.dutyState !== DutyState.ON_DUTY) {
-        throw new AppError({ statusCode: 422, code: 'DRIVER_OFF_DUTY', message: `Driver is ${driver.dutyState}.` });
+        throw new AppError({
+          statusCode: 422,
+          code: 'DRIVER_OFF_DUTY',
+          message: `Driver is ${driver.dutyState}.`,
+        });
       }
       if (driver.licenceExpiry <= new Date()) {
-        throw new AppError({ statusCode: 422, code: 'LICENCE_EXPIRED', message: 'Driver licence has expired.' });
+        throw new AppError({
+          statusCode: 422,
+          code: 'LICENCE_EXPIRED',
+          message: 'Driver licence has expired.',
+        });
       }
       if (!isLicenceCompatible(driver.licenceClass, vehicle.requiredLicence)) {
         throw new AppError({
@@ -653,7 +739,13 @@ tripsRouter.post(
       });
 
       await tx.tripAssignment.create({
-        data: { tripId, vehicleId, driverId, assignedById: actor.id, response: AssignmentResponse.PENDING },
+        data: {
+          tripId,
+          vehicleId,
+          driverId,
+          assignedById: actor.id,
+          response: AssignmentResponse.PENDING,
+        },
       });
 
       await tx.tripStatusEvent.create({
@@ -712,13 +804,22 @@ tripsRouter.post(
     const updated = await prisma.$transaction(async (tx) => {
       const trip = await tx.trip.findUnique({ where: { id: tripId } });
       if (!trip || !actor.driverProfileId || trip.driverId !== actor.driverProfileId) {
-        throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Not assigned to this trip.' });
+        throw new AppError({
+          statusCode: 403,
+          code: 'FORBIDDEN',
+          message: 'Not assigned to this trip.',
+        });
       }
       assertTripTransition(trip.status, TripStatus.ACCEPTED);
 
       await tx.trip.update({ where: { id: tripId }, data: { status: TripStatus.ACCEPTED } });
       await tx.tripAssignment.updateMany({
-        where: { tripId, driverId: actor.driverProfileId, response: AssignmentResponse.PENDING, releasedAt: null },
+        where: {
+          tripId,
+          driverId: actor.driverProfileId,
+          response: AssignmentResponse.PENDING,
+          releasedAt: null,
+        },
         data: { response: AssignmentResponse.ACCEPTED, respondedAt: new Date() },
       });
       await tx.tripStatusEvent.create({
@@ -762,25 +863,49 @@ tripsRouter.post(
         include: { shipments: { where: { releasedAt: null }, include: { shipment: true } } },
       });
       if (!trip || !actor.driverProfileId || trip.driverId !== actor.driverProfileId) {
-        throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Not assigned to this trip.' });
+        throw new AppError({
+          statusCode: 403,
+          code: 'FORBIDDEN',
+          message: 'Not assigned to this trip.',
+        });
       }
       assertTripTransition(trip.status, TripStatus.DRAFT);
 
       await tx.tripAssignment.updateMany({
-        where: { tripId, driverId: actor.driverProfileId, response: AssignmentResponse.PENDING, releasedAt: null },
-        data: { response: AssignmentResponse.DECLINED, declineReason: reason, respondedAt: new Date(), releasedAt: new Date(), releaseReason: reason },
+        where: {
+          tripId,
+          driverId: actor.driverProfileId,
+          response: AssignmentResponse.PENDING,
+          releasedAt: null,
+        },
+        data: {
+          response: AssignmentResponse.DECLINED,
+          declineReason: reason,
+          respondedAt: new Date(),
+          releasedAt: new Date(),
+          releaseReason: reason,
+        },
       });
       await tx.trip.update({
         where: { id: tripId },
         data: { status: TripStatus.DRAFT, driverId: null, vehicleId: null },
       });
       await tx.tripStatusEvent.create({
-        data: { tripId, fromStatus: trip.status, toStatus: TripStatus.DRAFT, actorId: actor.id, reason },
+        data: {
+          tripId,
+          fromStatus: trip.status,
+          toStatus: TripStatus.DRAFT,
+          actorId: actor.id,
+          reason,
+        },
       });
 
       for (const link of trip.shipments) {
         if (link.shipment.status === ShipmentStatus.ASSIGNED) {
-          await tx.shipment.update({ where: { id: link.shipmentId }, data: { status: ShipmentStatus.CONFIRMED } });
+          await tx.shipment.update({
+            where: { id: link.shipmentId },
+            data: { status: ShipmentStatus.CONFIRMED },
+          });
           await tx.shipmentStatusEvent.create({
             data: {
               shipmentId: link.shipmentId,
@@ -820,11 +945,34 @@ tripsRouter.post(
     const prisma = requireDb();
 
     const updated = await prisma.$transaction(async (tx) => {
-      const trip = await tx.trip.findUnique({ where: { id: tripId }, include: { vehicle: true } });
+      await tx.$executeRaw`SELECT "id" FROM "Trip" WHERE "id" = ${tripId} FOR UPDATE`;
+      const trip = await tx.trip.findUnique({
+        where: { id: tripId },
+        include: { vehicle: true, driver: true },
+      });
       if (!trip || trip.driverId !== actor.driverProfileId) {
-        throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Not assigned to this trip.' });
+        throw new AppError({
+          statusCode: 403,
+          code: 'FORBIDDEN',
+          message: 'Not assigned to this trip.',
+        });
       }
       assertTripTransition(trip.status, TripStatus.IN_PROGRESS);
+
+      if (trip.vehicle && trip.vehicle.state !== VehicleState.ACTIVE) {
+        throw new AppError({
+          statusCode: 422,
+          code: 'VEHICLE_NOT_ACTIVE',
+          message: `Cannot start trip while vehicle is ${trip.vehicle.state}.`,
+        });
+      }
+      if (trip.driver && trip.driver.licenceExpiry <= new Date()) {
+        throw new AppError({
+          statusCode: 422,
+          code: 'LICENCE_EXPIRED',
+          message: 'Cannot start trip with an expired driver licence.',
+        });
+      }
 
       // BR-21: Odometer cannot move backwards.
       if (trip.vehicle && startOdoKm < trip.vehicle.odometerKm) {
@@ -840,7 +988,10 @@ tripsRouter.post(
         data: { status: TripStatus.IN_PROGRESS, startedAt: new Date(), startOdoKm },
       });
       if (trip.vehicleId) {
-        await tx.vehicle.update({ where: { id: trip.vehicleId }, data: { odometerKm: startOdoKm } });
+        await tx.vehicle.update({
+          where: { id: trip.vehicleId },
+          data: { odometerKm: startOdoKm },
+        });
       }
       await tx.tripStatusEvent.create({
         data: {
@@ -871,15 +1022,26 @@ tripsRouter.post(
 
     const updated = await prisma.$transaction(async (tx) => {
       const trip = await tx.trip.findUnique({ where: { id: tripId } });
-      if (!trip) throw new AppError({ statusCode: 404, code: 'TRIP_NOT_FOUND', message: 'Trip not found.' });
+      if (!trip)
+        throw new AppError({ statusCode: 404, code: 'TRIP_NOT_FOUND', message: 'Trip not found.' });
       if (actor.role === Role.DRIVER && trip.driverId !== actor.driverProfileId) {
-        throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Not assigned to this trip.' });
+        throw new AppError({
+          statusCode: 403,
+          code: 'FORBIDDEN',
+          message: 'Not assigned to this trip.',
+        });
       }
       assertTripTransition(trip.status, TripStatus.PAUSED);
 
       await tx.trip.update({ where: { id: tripId }, data: { status: TripStatus.PAUSED } });
       await tx.tripStatusEvent.create({
-        data: { tripId, fromStatus: trip.status, toStatus: TripStatus.PAUSED, actorId: actor.id, reason },
+        data: {
+          tripId,
+          fromStatus: trip.status,
+          toStatus: TripStatus.PAUSED,
+          actorId: actor.id,
+          reason,
+        },
       });
       return tx.trip.findUnique({ where: { id: tripId }, include: tripDetailInclude });
     });
@@ -899,15 +1061,26 @@ tripsRouter.post(
 
     const updated = await prisma.$transaction(async (tx) => {
       const trip = await tx.trip.findUnique({ where: { id: tripId } });
-      if (!trip) throw new AppError({ statusCode: 404, code: 'TRIP_NOT_FOUND', message: 'Trip not found.' });
+      if (!trip)
+        throw new AppError({ statusCode: 404, code: 'TRIP_NOT_FOUND', message: 'Trip not found.' });
       if (actor.role === Role.DRIVER && trip.driverId !== actor.driverProfileId) {
-        throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Not assigned to this trip.' });
+        throw new AppError({
+          statusCode: 403,
+          code: 'FORBIDDEN',
+          message: 'Not assigned to this trip.',
+        });
       }
       assertTripTransition(trip.status, TripStatus.IN_PROGRESS);
 
       await tx.trip.update({ where: { id: tripId }, data: { status: TripStatus.IN_PROGRESS } });
       await tx.tripStatusEvent.create({
-        data: { tripId, fromStatus: trip.status, toStatus: TripStatus.IN_PROGRESS, actorId: actor.id, reason: 'Trip resumed' },
+        data: {
+          tripId,
+          fromStatus: trip.status,
+          toStatus: TripStatus.IN_PROGRESS,
+          actorId: actor.id,
+          reason: 'Trip resumed',
+        },
       });
       return tx.trip.findUnique({ where: { id: tripId }, include: tripDetailInclude });
     });
@@ -927,6 +1100,7 @@ tripsRouter.post(
     const prisma = requireDb();
 
     const updated = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT "id" FROM "Trip" WHERE "id" = ${tripId} FOR UPDATE`;
       const trip = await tx.trip.findUnique({
         where: { id: tripId },
         include: {
@@ -934,18 +1108,24 @@ tripsRouter.post(
           shipments: { where: { releasedAt: null }, include: { shipment: true } },
         },
       });
-      if (!trip) throw new AppError({ statusCode: 404, code: 'TRIP_NOT_FOUND', message: 'Trip not found.' });
+      if (!trip)
+        throw new AppError({ statusCode: 404, code: 'TRIP_NOT_FOUND', message: 'Trip not found.' });
       if (actor.role === Role.DRIVER && trip.driverId !== actor.driverProfileId) {
-        throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Not assigned to this trip.' });
+        throw new AppError({
+          statusCode: 403,
+          code: 'FORBIDDEN',
+          message: 'Not assigned to this trip.',
+        });
       }
       assertTripTransition(trip.status, TripStatus.COMPLETED);
 
       // BR-21: End odometer must be >= start odometer and vehicle current reading.
-      if (trip.startOdoKm !== null && endOdoKm < trip.startOdoKm) {
+      const minOdoKm = Math.max(trip.startOdoKm ?? 0, trip.vehicle?.odometerKm ?? 0);
+      if (endOdoKm < minOdoKm) {
         throw new AppError({
           statusCode: 422,
           code: 'ODOMETER_DECREASE_NOT_ALLOWED',
-          message: `End odometer (${endOdoKm} km) must be at least start reading (${trip.startOdoKm} km).`,
+          message: `End odometer (${endOdoKm} km) must be at least ${minOdoKm} km.`,
         });
       }
 
@@ -956,12 +1136,15 @@ tripsRouter.post(
         ShipmentStatus.CANCELLED,
         ShipmentStatus.FAILED_ATTEMPT,
       ]);
-      const openShipments = trip.shipments.filter((link) => !closedStates.has(link.shipment.status));
+      const openShipments = trip.shipments.filter(
+        (link) => !closedStates.has(link.shipment.status),
+      );
       if (openShipments.length > 0) {
         throw new AppError({
           statusCode: 422,
           code: 'OPEN_SHIPMENTS_REMAIN',
-          message: 'All shipments on this trip must be delivered, failed, returned, or cancelled before completing the trip.',
+          message:
+            'All shipments on this trip must be delivered, failed, returned, or cancelled before completing the trip.',
           details: { openShipmentCodes: openShipments.map((s) => s.shipment.trackingCode) },
         });
       }
@@ -1008,7 +1191,8 @@ tripsRouter.post(
         where: { id: tripId },
         include: { shipments: { where: { releasedAt: null }, include: { shipment: true } } },
       });
-      if (!trip) throw new AppError({ statusCode: 404, code: 'TRIP_NOT_FOUND', message: 'Trip not found.' });
+      if (!trip)
+        throw new AppError({ statusCode: 404, code: 'TRIP_NOT_FOUND', message: 'Trip not found.' });
       assertTripTransition(trip.status, TripStatus.CANCELLED);
 
       await tx.trip.update({ where: { id: tripId }, data: { status: TripStatus.CANCELLED } });
@@ -1018,7 +1202,10 @@ tripsRouter.post(
       });
       for (const link of trip.shipments) {
         if (link.shipment.status === ShipmentStatus.ASSIGNED) {
-          await tx.shipment.update({ where: { id: link.shipmentId }, data: { status: ShipmentStatus.CONFIRMED } });
+          await tx.shipment.update({
+            where: { id: link.shipmentId },
+            data: { status: ShipmentStatus.CONFIRMED },
+          });
           await tx.shipmentStatusEvent.create({
             data: {
               shipmentId: link.shipmentId,
@@ -1031,7 +1218,13 @@ tripsRouter.post(
         }
       }
       await tx.tripStatusEvent.create({
-        data: { tripId, fromStatus: trip.status, toStatus: TripStatus.CANCELLED, actorId: actor.id, reason },
+        data: {
+          tripId,
+          fromStatus: trip.status,
+          toStatus: TripStatus.CANCELLED,
+          actorId: actor.id,
+          reason,
+        },
       });
       await recordAuditLog(tx, {
         actorId: actor.id,
@@ -1064,9 +1257,18 @@ tripsRouter.patch(
         where: { id: stopId, tripId },
         include: { trip: true, shipment: true },
       });
-      if (!stop) throw new AppError({ statusCode: 404, code: 'STOP_NOT_FOUND', message: 'Trip stop not found.' });
+      if (!stop)
+        throw new AppError({
+          statusCode: 404,
+          code: 'STOP_NOT_FOUND',
+          message: 'Trip stop not found.',
+        });
       if (actor.role === Role.DRIVER && stop.trip.driverId !== actor.driverProfileId) {
-        throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Not assigned to this trip.' });
+        throw new AppError({
+          statusCode: 403,
+          code: 'FORBIDDEN',
+          message: 'Not assigned to this trip.',
+        });
       }
 
       const saved = await tx.tripStop.update({
@@ -1098,7 +1300,10 @@ tripsRouter.patch(
 
       if (status === TripStopStatus.ARRIVED && stop.type === TripStopType.DELIVERY) {
         if (stop.shipment.status === ShipmentStatus.PICKED_UP) {
-          await tx.shipment.update({ where: { id: stop.shipmentId }, data: { status: ShipmentStatus.OUT_FOR_DELIVERY } });
+          await tx.shipment.update({
+            where: { id: stop.shipmentId },
+            data: { status: ShipmentStatus.OUT_FOR_DELIVERY },
+          });
           await tx.shipmentStatusEvent.create({
             data: {
               shipmentId: stop.shipmentId,
@@ -1109,7 +1314,10 @@ tripsRouter.patch(
             },
           });
         } else if (stop.shipment.status === ShipmentStatus.IN_TRANSIT) {
-          await tx.shipment.update({ where: { id: stop.shipmentId }, data: { status: ShipmentStatus.OUT_FOR_DELIVERY } });
+          await tx.shipment.update({
+            where: { id: stop.shipmentId },
+            data: { status: ShipmentStatus.OUT_FOR_DELIVERY },
+          });
           await tx.shipmentStatusEvent.create({
             data: {
               shipmentId: stop.shipmentId,
@@ -1160,6 +1368,40 @@ exceptionsRouter.post(
     const prisma = requireDb();
 
     const created = await prisma.$transaction(async (tx) => {
+      if (actor.role === Role.DRIVER) {
+        if (input.tripId) {
+          const ownedTrip = await tx.trip.findFirst({
+            where: { id: input.tripId, driverId: actor.driverProfileId ?? '__none__' },
+            select: { id: true },
+          });
+          if (!ownedTrip) {
+            throw new AppError({
+              statusCode: 403,
+              code: 'FORBIDDEN',
+              message: 'Drivers can only report issues on their assigned trips.',
+            });
+          }
+        }
+        if (input.shipmentId) {
+          const ownedShipment = await tx.shipment.findFirst({
+            where: {
+              id: input.shipmentId,
+              tripLinks: {
+                some: { releasedAt: null, trip: { driverId: actor.driverProfileId ?? '__none__' } },
+              },
+            },
+            select: { id: true },
+          });
+          if (!ownedShipment) {
+            throw new AppError({
+              statusCode: 403,
+              code: 'FORBIDDEN',
+              message: 'Drivers can only report issues on shipments assigned to their trips.',
+            });
+          }
+        }
+      }
+
       const record = await tx.operationalException.create({
         data: {
           type: input.type,

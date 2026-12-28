@@ -248,12 +248,32 @@ export async function rotateRefreshToken(refreshToken: string): Promise<{
     });
   }
 
-  await prisma.refreshToken.update({
-    where: { id: stored.id },
-    data: { revokedAt: new Date(), lastUsedAt: new Date() },
+  const rotated = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.refreshToken.updateMany({
+      where: { id: stored.id, revokedAt: null },
+      data: { revokedAt: new Date(), lastUsedAt: new Date() },
+    });
+    if (claimed.count === 0) {
+      await tx.refreshToken.updateMany({
+        where: { familyId: stored.familyId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      throw new AppError({
+        statusCode: 401,
+        code: 'REFRESH_TOKEN_REUSED',
+        message: 'Session compromised and revoked. Please sign in again.',
+      });
+    }
+    return true;
   });
+  void rotated;
 
-  const tokens = await createSessionTokens(stored.user.id, stored.user.role, stored.familyId, stored.id);
+  const tokens = await createSessionTokens(
+    stored.user.id,
+    stored.user.role,
+    stored.familyId,
+    stored.id,
+  );
   return { user: mapPublicUser(stored.user), tokens };
 }
 
@@ -318,20 +338,27 @@ export async function resetPassword(input: { token: string; password: string }):
   }
 
   const passwordHash = await hashPassword(input.password);
-  await prisma.$transaction([
-    prisma.user.update({
+  await prisma.$transaction(async (tx) => {
+    const claimed = await tx.passwordResetToken.updateMany({
+      where: { id: record.id, usedAt: null, expiresAt: { gt: new Date() } },
+      data: { usedAt: new Date() },
+    });
+    if (claimed.count === 0) {
+      throw new AppError({
+        statusCode: 400,
+        code: 'INVALID_RESET_TOKEN',
+        message: 'Reset link is invalid or has expired.',
+      });
+    }
+    await tx.user.update({
       where: { id: record.userId },
       data: { passwordHash, mustChangePassword: false },
-    }),
-    prisma.passwordResetToken.update({
-      where: { id: record.id },
-      data: { usedAt: new Date() },
-    }),
-    prisma.refreshToken.updateMany({
+    });
+    await tx.refreshToken.updateMany({
       where: { userId: record.userId, revokedAt: null },
       data: { revokedAt: new Date() },
-    }),
-  ]);
+    });
+  });
 }
 
 export async function changePassword(input: {
@@ -448,6 +475,18 @@ export async function acceptStaffInvitation(input: {
 
   const passwordHash = await hashPassword(input.password);
   const created = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.staffInvitation.updateMany({
+      where: { id: invitation.id, acceptedAt: null, expiresAt: { gt: new Date() } },
+      data: { acceptedAt: new Date() },
+    });
+    if (claimed.count === 0) {
+      throw new AppError({
+        statusCode: 400,
+        code: 'INVALID_INVITATION_TOKEN',
+        message: 'Invitation token is invalid or expired.',
+      });
+    }
+
     const user = await tx.user.create({
       data: {
         name: invitation.name,
@@ -459,11 +498,6 @@ export async function acceptStaffInvitation(input: {
         mustChangePassword: false,
       },
       select: publicUserSelect,
-    });
-
-    await tx.staffInvitation.update({
-      where: { id: invitation.id },
-      data: { acceptedAt: new Date() },
     });
 
     await recordAuditLog(tx, {
