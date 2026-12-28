@@ -4,8 +4,13 @@ import { z } from 'zod';
 import { getPrismaClient } from '../../config/database';
 import { ACTIVE_TRIP_STATUSES } from '../../core/constants';
 import { evaluateLoad } from '../../core/capacity';
-import { requireAuth, requireAuthUser, requireRole, type AuthenticatedRequest } from '../../middleware/auth';
-import { recordAuditLog } from '../../utils/audit';
+import {
+  requireAuth,
+  requireAuthUser,
+  requireRole,
+  type AuthenticatedRequest,
+} from '../../middleware/auth';
+import { createNotification, recordAuditLog } from '../../utils/audit';
 import { AppError } from '../../utils/appError';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { paginationQuerySchema, toSkipTake } from '../../utils/pagination';
@@ -14,13 +19,22 @@ import { sendSuccess } from '../../utils/response';
 function requireDb() {
   const prisma = getPrismaClient();
   if (!prisma) {
-    throw new AppError({ statusCode: 503, code: 'DATABASE_NOT_CONFIGURED', message: 'Database is not configured yet.' });
+    throw new AppError({
+      statusCode: 503,
+      code: 'DATABASE_NOT_CONFIGURED',
+      message: 'Database is not configured yet.',
+    });
   }
   return prisma;
 }
 
 const createVehicleSchema = z.object({
-  regNo: z.string().trim().min(3).max(40).transform((v) => v.toUpperCase()),
+  regNo: z
+    .string()
+    .trim()
+    .min(3)
+    .max(40)
+    .transform((v) => v.toUpperCase()),
   name: z.string().trim().min(2).max(100),
   type: z.nativeEnum(VehicleType),
   make: z.string().trim().min(1).max(60),
@@ -137,7 +151,10 @@ vehiclesRouter.get(
       const activeTrip = vehicle.trips[0] ?? null;
 
       if (vehicle.state === VehicleState.IN_MAINTENANCE) {
-        blockReasons.push({ code: 'VEHICLE_IN_MAINTENANCE', message: 'Vehicle is currently locked in maintenance.' });
+        blockReasons.push({
+          code: 'VEHICLE_IN_MAINTENANCE',
+          message: 'Vehicle is currently locked in maintenance.',
+        });
       } else if (vehicle.state === VehicleState.RETIRED) {
         blockReasons.push({ code: 'VEHICLE_RETIRED', message: 'Vehicle is retired from service.' });
       }
@@ -210,7 +227,11 @@ vehiclesRouter.post(
         resourceType: 'Vehicle',
         resourceId: vehicle.id,
         requestId: typeof res.locals.requestId === 'string' ? res.locals.requestId : undefined,
-        metadata: { regNo: vehicle.regNo, maxWeightG: vehicle.maxWeightG, maxVolumeMl: vehicle.maxVolumeMl },
+        metadata: {
+          regNo: vehicle.regNo,
+          maxWeightG: vehicle.maxWeightG,
+          maxVolumeMl: vehicle.maxVolumeMl,
+        },
       });
 
       return vehicle;
@@ -244,7 +265,11 @@ vehiclesRouter.get(
     });
 
     if (!vehicle) {
-      throw new AppError({ statusCode: 404, code: 'VEHICLE_NOT_FOUND', message: 'Vehicle not found.' });
+      throw new AppError({
+        statusCode: 404,
+        code: 'VEHICLE_NOT_FOUND',
+        message: 'Vehicle not found.',
+      });
     }
 
     sendSuccess(res, vehicle);
@@ -264,7 +289,11 @@ vehiclesRouter.patch(
     const updated = await prisma.$transaction(async (tx) => {
       const existing = await tx.vehicle.findUnique({ where: { id } });
       if (!existing) {
-        throw new AppError({ statusCode: 404, code: 'VEHICLE_NOT_FOUND', message: 'Vehicle not found.' });
+        throw new AppError({
+          statusCode: 404,
+          code: 'VEHICLE_NOT_FOUND',
+          message: 'Vehicle not found.',
+        });
       }
 
       if (input.odometerKm !== undefined && input.odometerKm < existing.odometerKm) {
@@ -369,9 +398,28 @@ vehiclesRouter.patch(
     const prisma = requireDb();
 
     const updated = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${id} FOR UPDATE`;
       const existing = await tx.vehicle.findUnique({ where: { id } });
       if (!existing) {
-        throw new AppError({ statusCode: 404, code: 'VEHICLE_NOT_FOUND', message: 'Vehicle not found.' });
+        throw new AppError({
+          statusCode: 404,
+          code: 'VEHICLE_NOT_FOUND',
+          message: 'Vehicle not found.',
+        });
+      }
+
+      if (input.state !== VehicleState.ACTIVE && existing.state === VehicleState.ACTIVE) {
+        const activeTrip = await tx.trip.findFirst({
+          where: { vehicleId: id, status: { in: [...ACTIVE_TRIP_STATUSES] } },
+          select: { code: true },
+        });
+        if (activeTrip) {
+          throw new AppError({
+            statusCode: 409,
+            code: 'VEHICLE_ON_ACTIVE_TRIP',
+            message: `Cannot mark vehicle ${input.state} while assigned to active trip ${activeTrip.code}.`,
+          });
+        }
       }
 
       const vehicle = await tx.vehicle.update({
@@ -388,6 +436,23 @@ vehiclesRouter.patch(
         requestId: typeof res.locals.requestId === 'string' ? res.locals.requestId : undefined,
         metadata: { from: existing.state, to: input.state },
       });
+
+      if (existing.state === VehicleState.IN_MAINTENANCE && input.state === VehicleState.ACTIVE) {
+        const dispatchers = await tx.user.findMany({
+          where: { role: { in: [Role.DISPATCHER, Role.ADMIN] }, isActive: true },
+          select: { id: true },
+        });
+        for (const recipient of dispatchers) {
+          await createNotification(tx, {
+            userId: recipient.id,
+            type: 'VEHICLE_CLEARED_FOR_ROAD',
+            title: `Cleared for Road: ${vehicle.name}`,
+            body: `${vehicle.regNo} passed review and is back to ACTIVE status for dispatch (${input.reason}).`,
+            resourceType: 'Vehicle',
+            resourceId: id,
+          });
+        }
+      }
 
       return vehicle;
     });

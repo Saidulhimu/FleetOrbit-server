@@ -2,8 +2,14 @@ import { MaintenanceState, MaintenanceType, Role, VehicleState } from '@prisma/c
 import { Router } from 'express';
 import { z } from 'zod';
 import { getPrismaClient } from '../../config/database';
-import { requireAuth, requireAuthUser, requireRole, type AuthenticatedRequest } from '../../middleware/auth';
-import { recordAuditLog } from '../../utils/audit';
+import { ACTIVE_TRIP_STATUSES } from '../../core/constants';
+import {
+  requireAuth,
+  requireAuthUser,
+  requireRole,
+  type AuthenticatedRequest,
+} from '../../middleware/auth';
+import { createNotification, recordAuditLog } from '../../utils/audit';
 import { AppError } from '../../utils/appError';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { paginationQuerySchema, toSkipTake } from '../../utils/pagination';
@@ -12,7 +18,11 @@ import { sendSuccess } from '../../utils/response';
 function requireDb() {
   const prisma = getPrismaClient();
   if (!prisma) {
-    throw new AppError({ statusCode: 503, code: 'DATABASE_NOT_CONFIGURED', message: 'Database is not configured yet.' });
+    throw new AppError({
+      statusCode: 503,
+      code: 'DATABASE_NOT_CONFIGURED',
+      message: 'Database is not configured yet.',
+    });
   }
   return prisma;
 }
@@ -96,7 +106,11 @@ maintenanceRouter.post(
     const created = await prisma.$transaction(async (tx) => {
       const vehicle = await tx.vehicle.findUnique({ where: { id: input.vehicleId } });
       if (!vehicle) {
-        throw new AppError({ statusCode: 404, code: 'VEHICLE_NOT_FOUND', message: 'Vehicle not found.' });
+        throw new AppError({
+          statusCode: 404,
+          code: 'VEHICLE_NOT_FOUND',
+          message: 'Vehicle not found.',
+        });
       }
 
       const record = await tx.maintenance.create({
@@ -116,6 +130,18 @@ maintenanceRouter.post(
       });
 
       if (input.lockVehicleNow) {
+        await tx.$executeRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${input.vehicleId} FOR UPDATE`;
+        const activeTrip = await tx.trip.findFirst({
+          where: { vehicleId: input.vehicleId, status: { in: [...ACTIVE_TRIP_STATUSES] } },
+          select: { code: true },
+        });
+        if (activeTrip) {
+          throw new AppError({
+            statusCode: 409,
+            code: 'VEHICLE_ON_ACTIVE_TRIP',
+            message: `Cannot lock vehicle into maintenance while assigned to active trip ${activeTrip.code}.`,
+          });
+        }
         await tx.vehicle.update({
           where: { id: input.vehicleId },
           data: { state: VehicleState.IN_MAINTENANCE },
@@ -153,7 +179,11 @@ maintenanceRouter.get(
       },
     });
     if (!record) {
-      throw new AppError({ statusCode: 404, code: 'MAINTENANCE_NOT_FOUND', message: 'Maintenance record not found.' });
+      throw new AppError({
+        statusCode: 404,
+        code: 'MAINTENANCE_NOT_FOUND',
+        message: 'Maintenance record not found.',
+      });
     }
     sendSuccess(res, record);
   }),
@@ -171,7 +201,8 @@ maintenanceRouter.patch(
       data: {
         ...input,
         costPaisa: input.costPaisa !== undefined ? BigInt(input.costPaisa) : undefined,
-        dueDate: input.dueDate === undefined ? undefined : input.dueDate ? new Date(input.dueDate) : null,
+        dueDate:
+          input.dueDate === undefined ? undefined : input.dueDate ? new Date(input.dueDate) : null,
       },
     });
     sendSuccess(res, updated);
@@ -190,7 +221,24 @@ maintenanceRouter.post(
     const updated = await prisma.$transaction(async (tx) => {
       const existing = await tx.maintenance.findUnique({ where: { id } });
       if (!existing) {
-        throw new AppError({ statusCode: 404, code: 'MAINTENANCE_NOT_FOUND', message: 'Maintenance record not found.' });
+        throw new AppError({
+          statusCode: 404,
+          code: 'MAINTENANCE_NOT_FOUND',
+          message: 'Maintenance record not found.',
+        });
+      }
+
+      await tx.$executeRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${existing.vehicleId} FOR UPDATE`;
+      const activeTrip = await tx.trip.findFirst({
+        where: { vehicleId: existing.vehicleId, status: { in: [...ACTIVE_TRIP_STATUSES] } },
+        select: { code: true },
+      });
+      if (activeTrip) {
+        throw new AppError({
+          statusCode: 409,
+          code: 'VEHICLE_ON_ACTIVE_TRIP',
+          message: `Cannot start maintenance while vehicle is assigned to active trip ${activeTrip.code}.`,
+        });
       }
 
       const record = await tx.maintenance.update({
@@ -235,6 +283,7 @@ maintenanceRouter.post(
       const record = await tx.maintenance.update({
         where: { id },
         data: { state: MaintenanceState.COMPLETED, completedAt: new Date() },
+        include: { vehicle: { select: { name: true, regNo: true } } },
       });
 
       await recordAuditLog(tx, {
@@ -244,6 +293,22 @@ maintenanceRouter.post(
         resourceId: id,
         metadata: { vehicleId: record.vehicleId, awaitingInspectionRelease: true },
       });
+
+      const approvers = await tx.user.findMany({
+        where: { role: { in: [Role.ADMIN, Role.FLEET_MANAGER] }, isActive: true },
+        select: { id: true },
+      });
+      for (const approver of approvers) {
+        if (approver.id === actor.id) continue;
+        await createNotification(tx, {
+          userId: approver.id,
+          type: 'MAINTENANCE_AWAITING_RELEASE',
+          title: `Inspection Required: ${record.vehicle.name}`,
+          body: `Repair completed on ${record.vehicle.regNo}. Authorize inspection to clear vehicle for road dispatch.`,
+          resourceType: 'Maintenance',
+          resourceId: id,
+        });
+      }
 
       return record;
     });
@@ -263,9 +328,16 @@ maintenanceRouter.post(
     const prisma = requireDb();
 
     const updated = await prisma.$transaction(async (tx) => {
-      const existing = await tx.maintenance.findUnique({ where: { id } });
+      const existing = await tx.maintenance.findUnique({
+        where: { id },
+        include: { vehicle: { select: { id: true, name: true, regNo: true, odometerKm: true } } },
+      });
       if (!existing) {
-        throw new AppError({ statusCode: 404, code: 'MAINTENANCE_NOT_FOUND', message: 'Maintenance record not found.' });
+        throw new AppError({
+          statusCode: 404,
+          code: 'MAINTENANCE_NOT_FOUND',
+          message: 'Maintenance record not found.',
+        });
       }
       if (existing.state !== MaintenanceState.COMPLETED) {
         throw new AppError({
@@ -295,8 +367,24 @@ maintenanceRouter.post(
         resourceType: 'Vehicle',
         resourceId: existing.vehicleId,
         reason: input.releaseNotes,
-        metadata: { maintenanceId: id },
+        metadata: { maintenanceId: id, nextServiceOdoKm: input.nextServiceOdoKm ?? null },
       });
+
+      // Notify Dispatchers & Admins that the vehicle is cleared for road dispatch
+      const opsUsers = await tx.user.findMany({
+        where: { role: { in: [Role.DISPATCHER, Role.ADMIN] }, isActive: true },
+        select: { id: true },
+      });
+      for (const recipient of opsUsers) {
+        await createNotification(tx, {
+          userId: recipient.id,
+          type: 'VEHICLE_CLEARED_FOR_ROAD',
+          title: `Cleared for Road: ${existing.vehicle.name}`,
+          body: `${existing.vehicle.regNo} passed inspection (${input.releaseNotes}) and is now ACTIVE for dispatch.`,
+          resourceType: 'Vehicle',
+          resourceId: existing.vehicleId,
+        });
+      }
 
       return record;
     });
