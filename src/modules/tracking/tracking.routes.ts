@@ -4,7 +4,12 @@ import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { getPrismaClient } from '../../config/database';
 import { env } from '../../config/env';
-import { requireAuth, requireAuthUser, requireRole, type AuthenticatedRequest } from '../../middleware/auth';
+import {
+  requireAuth,
+  requireAuthUser,
+  requireRole,
+  type AuthenticatedRequest,
+} from '../../middleware/auth';
 import { emitFleetLocation } from '../../sockets/socketServer';
 import { AppError } from '../../utils/appError';
 import { asyncHandler } from '../../utils/asyncHandler';
@@ -13,7 +18,11 @@ import { sendSuccess } from '../../utils/response';
 function requireDb() {
   const prisma = getPrismaClient();
   if (!prisma) {
-    throw new AppError({ statusCode: 503, code: 'DATABASE_NOT_CONFIGURED', message: 'Database is not configured yet.' });
+    throw new AppError({
+      statusCode: 503,
+      code: 'DATABASE_NOT_CONFIGURED',
+      message: 'Database is not configured yet.',
+    });
   }
   return prisma;
 }
@@ -70,10 +79,18 @@ trackingRouter.post(
       throw new AppError({ statusCode: 404, code: 'TRIP_NOT_FOUND', message: 'Trip not found.' });
     }
     if (actor.role === Role.DRIVER && trip.driverId !== actor.driverProfileId) {
-      throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Not assigned to this trip.' });
+      throw new AppError({
+        statusCode: 403,
+        code: 'FORBIDDEN',
+        message: 'Not assigned to this trip.',
+      });
     }
     if (!trip.driverId) {
-      throw new AppError({ statusCode: 422, code: 'NO_DRIVER_ASSIGNED', message: 'Trip has no assigned driver.' });
+      throw new AppError({
+        statusCode: 422,
+        code: 'NO_DRIVER_ASSIGNED',
+        message: 'Trip has no assigned driver.',
+      });
     }
     if (trip.status !== TripStatus.IN_PROGRESS && trip.status !== TripStatus.PAUSED) {
       throw new AppError({
@@ -124,10 +141,18 @@ trackingRouter.get(
     }
 
     if (actor.role === Role.CUSTOMER) {
-      throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Customers cannot view full trip histories.' });
+      throw new AppError({
+        statusCode: 403,
+        code: 'FORBIDDEN',
+        message: 'Customers cannot view full trip histories.',
+      });
     }
     if (actor.role === Role.DRIVER && trip.driverId !== actor.driverProfileId) {
-      throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Not assigned to this trip.' });
+      throw new AppError({
+        statusCode: 403,
+        code: 'FORBIDDEN',
+        message: 'Not assigned to this trip.',
+      });
     }
 
     const events = await prisma.trackingEvent.findMany({
@@ -198,7 +223,10 @@ trackingRouter.get(
     const shipment = await prisma.shipment.findUnique({
       where: { id: shipmentId },
       include: {
-        statusEvents: { orderBy: { createdAt: 'asc' }, select: { toStatus: true, reason: true, createdAt: true } },
+        statusEvents: {
+          orderBy: { createdAt: 'asc' },
+          select: { toStatus: true, reason: true, createdAt: true },
+        },
         tripLinks: {
           where: { releasedAt: null },
           include: {
@@ -213,23 +241,39 @@ trackingRouter.get(
     });
 
     if (!shipment) {
-      throw new AppError({ statusCode: 404, code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
+      throw new AppError({
+        statusCode: 404,
+        code: 'SHIPMENT_NOT_FOUND',
+        message: 'Shipment not found.',
+      });
     }
     if (actor.role === Role.CUSTOMER && shipment.customerId !== actor.id) {
-      throw new AppError({ statusCode: 404, code: 'SHIPMENT_NOT_FOUND', message: 'Shipment not found.' });
+      throw new AppError({
+        statusCode: 404,
+        code: 'SHIPMENT_NOT_FOUND',
+        message: 'Shipment not found.',
+      });
     }
     if (actor.role === Role.DRIVER) {
-      const assigned = shipment.tripLinks.some((link) => link.trip.driverId === actor.driverProfileId);
+      const assigned = shipment.tripLinks.some(
+        (link) => link.trip.driverId === actor.driverProfileId,
+      );
       if (!assigned) {
-        throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'Not assigned to this shipment.' });
+        throw new AppError({
+          statusCode: 403,
+          code: 'FORBIDDEN',
+          message: 'Not assigned to this shipment.',
+        });
       }
     }
 
     const activeLink = shipment.tripLinks[0] ?? null;
     const latest = activeLink?.trip.trackingEvents[0] ?? null;
-    const isStaff = actor.role === Role.ADMIN || actor.role === Role.DISPATCHER || actor.role === Role.FLEET_MANAGER;
-    const revealPreciseLocation =
-      isStaff || shipment.status === ShipmentStatus.OUT_FOR_DELIVERY;
+    const isStaff =
+      actor.role === Role.ADMIN ||
+      actor.role === Role.DISPATCHER ||
+      actor.role === Role.FLEET_MANAGER;
+    const revealPreciseLocation = isStaff || shipment.status === ShipmentStatus.OUT_FOR_DELIVERY;
 
     sendSuccess(res, {
       shipmentId: shipment.id,

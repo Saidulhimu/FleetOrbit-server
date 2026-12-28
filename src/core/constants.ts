@@ -20,7 +20,10 @@ export const LICENCE_RANK: Record<LicenceClass, number> = {
   HEAVY: 3,
 };
 
-export function isLicenceCompatible(driverClass: LicenceClass, requiredClass: LicenceClass): boolean {
+export function isLicenceCompatible(
+  driverClass: LicenceClass,
+  requiredClass: LicenceClass,
+): boolean {
   return LICENCE_RANK[driverClass] >= LICENCE_RANK[requiredClass];
 }
 

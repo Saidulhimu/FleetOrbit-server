@@ -13,7 +13,10 @@ const envSchema = z
     DATABASE_URL: z.string().min(1).optional(),
     DIRECT_URL: z.string().min(1).optional(),
     ACCESS_TOKEN_SECRET: z.string().min(16).default('dev_only_access_secret_replace_in_prod_32ch'),
-    REFRESH_TOKEN_SECRET: z.string().min(16).default('dev_only_refresh_secret_replace_in_prod_32ch'),
+    REFRESH_TOKEN_SECRET: z
+      .string()
+      .min(16)
+      .default('dev_only_refresh_secret_replace_in_prod_32ch'),
     ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).default(900),
     REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).default(7),
     COOKIE_SAME_SITE: z.enum(['lax', 'strict', 'none']).default('lax'),

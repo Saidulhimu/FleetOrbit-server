@@ -10,7 +10,11 @@ import { sendSuccess } from '../../utils/response';
 function requireDb() {
   const prisma = getPrismaClient();
   if (!prisma) {
-    throw new AppError({ statusCode: 503, code: 'DATABASE_NOT_CONFIGURED', message: 'Database is not configured yet.' });
+    throw new AppError({
+      statusCode: 503,
+      code: 'DATABASE_NOT_CONFIGURED',
+      message: 'Database is not configured yet.',
+    });
   }
   return prisma;
 }
@@ -101,7 +105,10 @@ reportsRouter.get(
     ]);
 
     sendSuccess(res, {
-      shipmentsByStatus: shipmentsByStatus.map((row) => ({ status: row.status, count: row._count.id })),
+      shipmentsByStatus: shipmentsByStatus.map((row) => ({
+        status: row.status,
+        count: row._count.id,
+      })),
       tripsByStatus: tripsByStatus.map((row) => ({ status: row.status, count: row._count.id })),
     });
   }),
@@ -117,7 +124,15 @@ reportsRouter.get(
       prisma.vehicle.groupBy({ by: ['state'], _count: { id: true } }),
       prisma.maintenance.aggregate({ _sum: { costPaisa: true }, _count: { id: true } }),
       prisma.vehicle.findMany({
-        select: { id: true, regNo: true, name: true, state: true, odometerKm: true, nextServiceOdoKm: true, nextServiceDate: true },
+        select: {
+          id: true,
+          regNo: true,
+          name: true,
+          state: true,
+          odometerKm: true,
+          nextServiceOdoKm: true,
+          nextServiceDate: true,
+        },
       }),
     ]);
 

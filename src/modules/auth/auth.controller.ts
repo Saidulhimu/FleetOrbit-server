@@ -104,7 +104,10 @@ export async function resetPasswordHandler(req: Request, res: Response): Promise
   sendSuccess(res, { message: 'Password has been reset successfully.' });
 }
 
-export async function changePasswordHandler(req: AuthenticatedRequest, res: Response): Promise<void> {
+export async function changePasswordHandler(
+  req: AuthenticatedRequest,
+  res: Response,
+): Promise<void> {
   const actor = requireAuthUser(req);
   const input = changePasswordSchema.parse(req.body);
   await changePassword({ userId: actor.id, ...input });
