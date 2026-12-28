@@ -16,8 +16,12 @@ import { maintenanceRouter } from './modules/maintenance/maintenance.routes';
 import { paymentsRouter } from './modules/payments/payments.routes';
 import { invoicesRouter, podRouter } from './modules/pod/pod.routes';
 import { reportsRouter } from './modules/reports/reports.routes';
-import { pricingRouter, publicTrackRouter, shipmentsRouter } from './modules/shipments/shipments.routes';
-import { supportRouter } from './modules/support/support.routes';
+import {
+  pricingRouter,
+  publicTrackRouter,
+  shipmentsRouter,
+} from './modules/shipments/shipments.routes';
+import { contactRouter, supportRouter } from './modules/support/support.routes';
 import { trackingRouter } from './modules/tracking/tracking.routes';
 import { exceptionsRouter, tripsRouter } from './modules/trips/trips.routes';
 import { auditLogsRouter, notificationsRouter, usersRouter } from './modules/users/users.routes';
@@ -75,6 +79,7 @@ export function createApp(): Express {
   app.use('/api/v1/reports', reportsRouter);
   app.use('/api/v1/ai', aiRouter);
   app.use('/api/v1/support', supportRouter);
+  app.use('/api/v1/contact', contactRouter);
 
   app.use(notFoundMiddleware);
   app.use(errorHandlerMiddleware);

@@ -2,7 +2,12 @@ import { Role } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
 import { getPrismaClient } from '../../config/database';
-import { requireAuth, requireAuthUser, requireRole, type AuthenticatedRequest } from '../../middleware/auth';
+import {
+  requireAuth,
+  requireAuthUser,
+  requireRole,
+  type AuthenticatedRequest,
+} from '../../middleware/auth';
 import { recordAuditLog } from '../../utils/audit';
 import { AppError } from '../../utils/appError';
 import { asyncHandler } from '../../utils/asyncHandler';
@@ -14,7 +19,11 @@ import { createInvitationSchema } from '../auth/auth.validation';
 function requireDb() {
   const prisma = getPrismaClient();
   if (!prisma) {
-    throw new AppError({ statusCode: 503, code: 'DATABASE_NOT_CONFIGURED', message: 'Database is not configured yet.' });
+    throw new AppError({
+      statusCode: 503,
+      code: 'DATABASE_NOT_CONFIGURED',
+      message: 'Database is not configured yet.',
+    });
   }
   return prisma;
 }
@@ -49,7 +58,9 @@ const userSelect = {
   mustChangePassword: true,
   createdAt: true,
   updatedAt: true,
-  driverProfile: { select: { id: true, licenceNo: true, licenceClass: true, licenceExpiry: true, dutyState: true } },
+  driverProfile: {
+    select: { id: true, licenceNo: true, licenceClass: true, licenceExpiry: true, dutyState: true },
+  },
 } as const;
 
 export const usersRouter = Router();
@@ -77,7 +88,13 @@ usersRouter.get(
     };
 
     const [items, total] = await Promise.all([
-      prisma.user.findMany({ where, select: userSelect, orderBy: { createdAt: query.sortOrder }, skip, take }),
+      prisma.user.findMany({
+        where,
+        select: userSelect,
+        orderBy: { createdAt: query.sortOrder },
+        skip,
+        take,
+      }),
       prisma.user.count({ where }),
     ]);
 
@@ -132,7 +149,11 @@ usersRouter.get(
     const targetId = String(req.params.id);
 
     if (actor.role !== Role.ADMIN && actor.id !== targetId) {
-      throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'You can only view your own profile.' });
+      throw new AppError({
+        statusCode: 403,
+        code: 'FORBIDDEN',
+        message: 'You can only view your own profile.',
+      });
     }
 
     const prisma = requireDb();
@@ -153,7 +174,11 @@ usersRouter.patch(
     const targetId = String(req.params.id);
 
     if (actor.role !== Role.ADMIN && actor.id !== targetId) {
-      throw new AppError({ statusCode: 403, code: 'FORBIDDEN', message: 'You can only update your own profile.' });
+      throw new AppError({
+        statusCode: 403,
+        code: 'FORBIDDEN',
+        message: 'You can only update your own profile.',
+      });
     }
 
     const input = updateUserSchema.parse(req.body);
@@ -256,12 +281,16 @@ notificationsRouter.get(
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const actor = requireAuthUser(req);
     const prisma = requireDb();
-    const items = await prisma.notification.findMany({
-      where: { userId: actor.id },
-      orderBy: { createdAt: 'desc' },
-      take: 50,
-    });
-    const unreadCount = items.filter((item) => !item.readAt).length;
+    const [items, unreadCount] = await Promise.all([
+      prisma.notification.findMany({
+        where: { userId: actor.id },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+      }),
+      prisma.notification.count({
+        where: { userId: actor.id, readAt: null },
+      }),
+    ]);
     sendSuccess(res, { items, unreadCount });
   }),
 );
@@ -280,7 +309,11 @@ notificationsRouter.patch(
     });
 
     if (updated.count === 0) {
-      throw new AppError({ statusCode: 404, code: 'NOTIFICATION_NOT_FOUND', message: 'Notification not found.' });
+      throw new AppError({
+        statusCode: 404,
+        code: 'NOTIFICATION_NOT_FOUND',
+        message: 'Notification not found.',
+      });
     }
 
     sendSuccess(res, { id, read: true });

@@ -16,7 +16,11 @@ import { sendSuccess } from '../../utils/response';
 function requireDb() {
   const prisma = getPrismaClient();
   if (!prisma) {
-    throw new AppError({ statusCode: 503, code: 'DATABASE_NOT_CONFIGURED', message: 'Database is not configured yet.' });
+    throw new AppError({
+      statusCode: 503,
+      code: 'DATABASE_NOT_CONFIGURED',
+      message: 'Database is not configured yet.',
+    });
   }
   return prisma;
 }
@@ -31,7 +35,9 @@ const aiLimiter = rateLimit({
   max: 20,
   standardHeaders: true,
   legacyHeaders: false,
-  message: { error: { code: 'RATE_LIMITED', message: 'OrbitAI rate limit reached. Please wait a moment.' } },
+  message: {
+    error: { code: 'RATE_LIMITED', message: 'OrbitAI rate limit reached. Please wait a moment.' },
+  },
 });
 
 export const aiRouter = Router();
@@ -65,7 +71,11 @@ aiRouter.get(
       },
     });
     if (!conversation) {
-      throw new AppError({ statusCode: 404, code: 'CONVERSATION_NOT_FOUND', message: 'Conversation not found.' });
+      throw new AppError({
+        statusCode: 404,
+        code: 'CONVERSATION_NOT_FOUND',
+        message: 'Conversation not found.',
+      });
     }
     sendSuccess(res, conversation);
   }),
@@ -85,7 +95,9 @@ aiRouter.post(
     const prisma = requireDb();
 
     const conversation = input.conversationId
-      ? await prisma.aiConversation.findFirst({ where: { id: input.conversationId, userId: actor.id } })
+      ? await prisma.aiConversation.findFirst({
+          where: { id: input.conversationId, userId: actor.id },
+        })
       : await prisma.aiConversation.create({
           data: {
             userId: actor.id,
@@ -95,7 +107,11 @@ aiRouter.post(
         });
 
     if (!conversation) {
-      throw new AppError({ statusCode: 404, code: 'CONVERSATION_NOT_FOUND', message: 'Conversation not found.' });
+      throw new AppError({
+        statusCode: 404,
+        code: 'CONVERSATION_NOT_FOUND',
+        message: 'Conversation not found.',
+      });
     }
 
     await prisma.aiMessage.create({
@@ -118,11 +134,20 @@ aiRouter.post(
       const [unassigned, availableVehicles] = await Promise.all([
         prisma.shipment.findMany({
           where: { status: ShipmentStatus.CONFIRMED, tripLinks: { none: { releasedAt: null } } },
-          select: { id: true, trackingCode: true, weightG: true, volumeMl: true, dropoffCity: true },
+          select: {
+            id: true,
+            trackingCode: true,
+            weightG: true,
+            volumeMl: true,
+            dropoffCity: true,
+          },
           take: 20,
         }),
         prisma.vehicle.findMany({
-          where: { state: VehicleState.ACTIVE, trips: { none: { status: { in: [...ACTIVE_TRIP_STATUSES] } } } },
+          where: {
+            state: VehicleState.ACTIVE,
+            trips: { none: { status: { in: [...ACTIVE_TRIP_STATUSES] } } },
+          },
           select: { id: true, name: true, regNo: true, maxWeightG: true, maxVolumeMl: true },
           take: 20,
         }),
@@ -131,7 +156,13 @@ aiRouter.post(
       toolNames.push('listUnassignedShipments', 'findEligibleVehicles');
       contextSummary = `Unassigned confirmed shipments: ${unassigned.length}. Available active vehicles: ${availableVehicles.length}.`;
 
-      if (unassigned.length > 0 && availableVehicles.length > 0) {
+      if (
+        unassigned.length > 0 &&
+        availableVehicles.length > 0 &&
+        /\b(assign|dispatch|plan|load|suggest|propose|trip|group|allocate|vehicle)\b/i.test(
+          input.message,
+        )
+      ) {
         const plan = suggestLoadDeterministic(unassigned, availableVehicles);
         toolNames.push('suggestLoad');
         const firstPlan = plan.assignments[0];
@@ -174,7 +205,10 @@ aiRouter.post(
           : `Your recent shipments: ${myShipments.map((s) => `${s.trackingCode} (${s.status} to ${s.dropoffCity})`).join(', ')}.`;
     } else {
       const activeTrips = await prisma.trip.findMany({
-        where: { driverId: actor.driverProfileId ?? '__none__', status: { in: [...ACTIVE_TRIP_STATUSES] } },
+        where: {
+          driverId: actor.driverProfileId ?? '__none__',
+          status: { in: [...ACTIVE_TRIP_STATUSES] },
+        },
         select: { code: true, status: true },
       });
       toolNames.push('listAssignedTrips');
@@ -203,8 +237,8 @@ aiRouter.post(
           ],
         });
         replyText = result.text ?? replyText;
-      } catch (error) {
-        replyText = `OrbitAI fallback (AI provider unavailable: ${error instanceof Error ? error.message : 'error'}): ${contextSummary}`;
+      } catch {
+        replyText = `OrbitAI fallback (AI provider temporarily unavailable): ${contextSummary}`;
       }
     }
 
@@ -237,35 +271,47 @@ aiRouter.post(
 aiRouter.post(
   '/proposals/:id/confirm',
   requireAuth,
+  aiLimiter,
   asyncHandler(async (req: AuthenticatedRequest, res) => {
     const actor = requireAuthUser(req);
     const id = String(req.params.id);
     const prisma = requireDb();
 
-    const proposal = await prisma.aiProposal.findUnique({ where: { id } });
-    if (!proposal || proposal.userId !== actor.id) {
-      throw new AppError({ statusCode: 404, code: 'PROPOSAL_NOT_FOUND', message: 'Proposal not found.' });
-    }
-    if (proposal.status !== ProposalStatus.PENDING) {
-      throw new AppError({ statusCode: 409, code: 'PROPOSAL_ALREADY_PROCESSED', message: 'Proposal is no longer pending.' });
-    }
-
-    const updated = await prisma.aiProposal.update({
-      where: { id },
+    const updatedCount = await prisma.aiProposal.updateMany({
+      where: { id, userId: actor.id, status: ProposalStatus.PENDING },
       data: { status: ProposalStatus.CONFIRMED, confirmedAt: new Date() },
     });
+
+    if (updatedCount.count === 0) {
+      const existing = await prisma.aiProposal.findUnique({ where: { id } });
+      if (!existing || existing.userId !== actor.id) {
+        throw new AppError({
+          statusCode: 404,
+          code: 'PROPOSAL_NOT_FOUND',
+          message: 'Proposal not found.',
+        });
+      }
+      throw new AppError({
+        statusCode: 409,
+        code: 'PROPOSAL_ALREADY_PROCESSED',
+        message: 'Proposal is no longer pending.',
+      });
+    }
+
+    const updated = await prisma.aiProposal.findUnique({ where: { id } });
 
     await recordAuditLog(prisma, {
       actorId: actor.id,
       action: 'AI_PROPOSAL_CONFIRMED',
       resourceType: 'AiProposal',
       resourceId: id,
-      metadata: { actionType: proposal.actionType },
+      metadata: { actionType: updated?.actionType ?? 'UNKNOWN' },
     });
 
     sendSuccess(res, {
       proposal: updated,
-      message: 'Proposal confirmed. Execute the trip creation in Dispatch Board so full transactional validation runs.',
+      message:
+        'Proposal confirmed. Execute the trip creation in Dispatch Board so full transactional validation runs.',
     });
   }),
 );
