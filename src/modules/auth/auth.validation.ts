@@ -13,6 +13,10 @@ export const loginSchema = z.object({
   password: z.string().min(1).max(128),
 });
 
+export const googleLoginSchema = z.object({
+  credential: z.string().trim().min(20).max(4096),
+});
+
 export const forgotPasswordSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(160),
 });

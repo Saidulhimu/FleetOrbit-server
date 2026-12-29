@@ -54,4 +54,15 @@ describe('Security & API contract boundaries', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.authoritative).toBe(false);
   });
+
+  it('exposes auth providers config and validates Google sign-in payloads', async () => {
+    const app = createApp();
+    const providersRes = await request(app).get('/api/v1/auth/providers');
+    expect(providersRes.status).toBe(200);
+    expect(typeof providersRes.body.data.googleEnabled).toBe('boolean');
+
+    const badPayload = await request(app).post('/api/v1/auth/google').send({ credential: 'short' });
+    expect(badPayload.status).toBe(400);
+    expect(badPayload.body.error.code).toBe('VALIDATION_ERROR');
+  });
 });

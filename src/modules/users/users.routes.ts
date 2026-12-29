@@ -13,7 +13,11 @@ import { AppError } from '../../utils/appError';
 import { asyncHandler } from '../../utils/asyncHandler';
 import { paginationQuerySchema, toSkipTake } from '../../utils/pagination';
 import { sendSuccess } from '../../utils/response';
-import { createStaffInvitation } from '../auth/auth.service';
+import {
+  createStaffInvitation,
+  resendStaffInvitation,
+  revokeStaffInvitation,
+} from '../auth/auth.service';
 import { createInvitationSchema } from '../auth/auth.validation';
 
 const listUsersQuerySchema = paginationQuerySchema.extend({
@@ -126,6 +130,36 @@ usersRouter.post(
       requestId: typeof res.locals.requestId === 'string' ? res.locals.requestId : undefined,
     });
     sendSuccess(res, invitation, 201);
+  }),
+);
+
+usersRouter.post(
+  '/invitations/:id/resend',
+  requireAuth,
+  requireRole(Role.ADMIN),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const actor = requireAuthUser(req);
+    const result = await resendStaffInvitation({
+      actorId: actor.id,
+      invitationId: String(req.params.id),
+      requestId: typeof res.locals.requestId === 'string' ? res.locals.requestId : undefined,
+    });
+    sendSuccess(res, result);
+  }),
+);
+
+usersRouter.delete(
+  '/invitations/:id',
+  requireAuth,
+  requireRole(Role.ADMIN),
+  asyncHandler(async (req: AuthenticatedRequest, res) => {
+    const actor = requireAuthUser(req);
+    await revokeStaffInvitation({
+      actorId: actor.id,
+      invitationId: String(req.params.id),
+      requestId: typeof res.locals.requestId === 'string' ? res.locals.requestId : undefined,
+    });
+    res.status(204).send();
   }),
 );
 

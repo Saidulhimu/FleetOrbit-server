@@ -9,6 +9,7 @@ import {
   changePassword,
   createStaffInvitation,
   loginUser,
+  loginWithGoogle,
   logoutSession,
   registerCustomer,
   requestPasswordReset,
@@ -21,6 +22,7 @@ import {
   changePasswordSchema,
   createInvitationSchema,
   forgotPasswordSchema,
+  googleLoginSchema,
   loginSchema,
   registerSchema,
   resetPasswordSchema,
@@ -56,6 +58,20 @@ export async function registerHandler(req: Request, res: Response): Promise<void
   const { user, tokens } = await registerCustomer(input);
   setSessionCookies(res, tokens);
   sendSuccess(res, { user }, 201);
+}
+
+export function authProvidersHandler(_req: Request, res: Response): void {
+  sendSuccess(res, {
+    googleEnabled: Boolean(env.GOOGLE_CLIENT_ID),
+    googleClientId: env.GOOGLE_CLIENT_ID ?? null,
+  });
+}
+
+export async function googleLoginHandler(req: Request, res: Response): Promise<void> {
+  const input = googleLoginSchema.parse(req.body);
+  const { user, tokens, isNewUser } = await loginWithGoogle(input.credential);
+  setSessionCookies(res, tokens);
+  sendSuccess(res, { user, isNewUser }, isNewUser ? 201 : 200);
 }
 
 export async function loginHandler(req: Request, res: Response): Promise<void> {

@@ -5,9 +5,11 @@ import { requireAuth, requireRole } from '../../middleware/auth';
 import { asyncHandler } from '../../utils/asyncHandler';
 import {
   acceptInvitationHandler,
+  authProvidersHandler,
   changePasswordHandler,
   createInvitationHandler,
   forgotPasswordHandler,
+  googleLoginHandler,
   loginHandler,
   logoutHandler,
   meHandler,
@@ -32,8 +34,10 @@ const authLimiter = rateLimit({
 
 export const authRouter = Router();
 
+authRouter.get('/providers', authProvidersHandler);
 authRouter.post('/register', authLimiter, asyncHandler(registerHandler));
 authRouter.post('/login', authLimiter, asyncHandler(loginHandler));
+authRouter.post('/google', authLimiter, asyncHandler(googleLoginHandler));
 authRouter.post('/refresh', asyncHandler(refreshHandler));
 authRouter.post('/logout', asyncHandler(logoutHandler));
 authRouter.post('/forgot-password', authLimiter, asyncHandler(forgotPasswordHandler));
