@@ -1,10 +1,14 @@
+import { Role, type PrismaClient } from '@prisma/client';
+import type { Request, Response } from 'express';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 import { createApp } from '../../app';
 import { evaluateLoad } from '../../core/capacity';
+import { requireRole, type AuthenticatedRequest } from '../../middleware/auth';
 import { runBoundedAgent, type AgentEvidence } from './agent';
 import { completeWithGateway, resolveProviderConfig, type GatewayEnv } from './gateway';
 import {
+  assertPersistentAiQuota,
   buildAgentCacheKey,
   clearAgentCache,
   getCachedAgentResult,
@@ -200,5 +204,106 @@ describe('EJP-14 Bounded AI Agents', () => {
       expect(res.status).toBe(401);
       expect(res.body.error.code).toBe('UNAUTHENTICATED');
     }
+  });
+
+  it('sends only sanitized modelText (no names, plates, or phones) to external AI providers', async () => {
+    let sentPayload = '';
+    const sensitiveEvidence: AgentEvidence[] = [
+      {
+        id: 'E1',
+        text: 'ELIGIBLE Orbit Van 500 (DHAKA-METRO-DA-14-8820): free driver Kamrul Hasan (+8801700000000).',
+        modelText: 'ELIGIBLE Vehicle-1: 250 kg remaining; free driver Driver-1 (HEAVY).',
+      },
+    ];
+
+    const res = await runBoundedAgent({
+      task: 'Recommend best match.',
+      read: async () => sensitiveEvidence,
+      complete: async (_system, data) => {
+        sentPayload = data;
+        return {
+          provider: 'gemini',
+          model: 'mock-flash',
+          text: '{"summary":"Vehicle-1 fits.","suggestions":[{"text":"Pick Vehicle-1.","evidenceIds":["E1"]}]}',
+        };
+      },
+    });
+
+    expect(res.mode).toBe('live');
+    expect(sentPayload).toContain('Vehicle-1');
+    expect(sentPayload).toContain('Driver-1');
+    expect(sentPayload).not.toContain('Kamrul Hasan');
+    expect(sentPayload).not.toContain('DHAKA-METRO-DA-14-8820');
+    expect(sentPayload).not.toContain('8801700000000');
+    // UI evidence still retains full authorized display text, without exposing modelText
+    expect(res.evidence[0]?.text).toContain('Orbit Van 500');
+    expect(res.evidence[0]?.modelText).toBeUndefined();
+  });
+
+  it('returns clear "AI unavailable — verified data" fallback label on provider failure', async () => {
+    const res = await runBoundedAgent({
+      task: 'Summarize.',
+      read: async () => sampleEvidence,
+      complete: async () => {
+        throw new Error('timeout');
+      },
+    });
+
+    expect(res.mode).toBe('fallback');
+    expect(res.output.summary).toContain('AI unavailable — verified data');
+  });
+
+  it('enforces strict role authorization guards for every agent scope (403)', () => {
+    const checkRole = (allowed: Role[], actorRole: Role): number => {
+      const middleware = requireRole(...allowed);
+      const req = {
+        user: { id: 'u-1', role: actorRole },
+      } as unknown as AuthenticatedRequest & Request;
+      let capturedStatus = 200;
+      middleware(req, {} as Response, (err?: unknown) => {
+        if (err && typeof err === 'object' && 'statusCode' in err) {
+          capturedStatus = Number((err as { statusCode: number }).statusCode);
+        }
+      });
+      return capturedStatus;
+    };
+
+    // dispatch-fit allows ADMIN & DISPATCHER only
+    expect(checkRole([Role.ADMIN, Role.DISPATCHER], Role.DISPATCHER)).toBe(200);
+    expect(checkRole([Role.ADMIN, Role.DISPATCHER], Role.ADMIN)).toBe(200);
+    expect(checkRole([Role.ADMIN, Role.DISPATCHER], Role.CUSTOMER)).toBe(403);
+    expect(checkRole([Role.ADMIN, Role.DISPATCHER], Role.DRIVER)).toBe(403);
+
+    // maintenance-brief allows ADMIN & FLEET_MANAGER only
+    expect(checkRole([Role.ADMIN, Role.FLEET_MANAGER], Role.FLEET_MANAGER)).toBe(200);
+    expect(checkRole([Role.ADMIN, Role.FLEET_MANAGER], Role.DISPATCHER)).toBe(403);
+    expect(checkRole([Role.ADMIN, Role.FLEET_MANAGER], Role.DRIVER)).toBe(403);
+    expect(checkRole([Role.ADMIN, Role.FLEET_MANAGER], Role.CUSTOMER)).toBe(403);
+
+    // delivery-status allows CUSTOMER only
+    expect(checkRole([Role.CUSTOMER], Role.CUSTOMER)).toBe(200);
+    expect(checkRole([Role.CUSTOMER], Role.DRIVER)).toBe(403);
+  });
+
+  it('blocks requests with 429 once per-user or global daily quota is exhausted', async () => {
+    const userLimitPrisma = {
+      auditLog: {
+        count: async (args: { where?: { actorId?: string } }) => (args.where?.actorId ? 8 : 10),
+      },
+    } as unknown as PrismaClient;
+
+    await expect(
+      assertPersistentAiQuota(userLimitPrisma, 'user-1', { perUser: 8, global: 40 }),
+    ).rejects.toThrow(/Daily AI agent limit/i);
+
+    const globalLimitPrisma = {
+      auditLog: {
+        count: async (args: { where?: { actorId?: string } }) => (args.where?.actorId ? 1 : 40),
+      },
+    } as unknown as PrismaClient;
+
+    await expect(
+      assertPersistentAiQuota(globalLimitPrisma, 'user-1', { perUser: 8, global: 40 }),
+    ).rejects.toThrow(/Daily demo AI quota/i);
   });
 });

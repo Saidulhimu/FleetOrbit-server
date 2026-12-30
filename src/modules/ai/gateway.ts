@@ -42,7 +42,7 @@ const ALLOWED_PROVIDERS = new Set<string>(['openrouter', 'groq', 'nvidia', 'gemi
 const MAX_DATA_CHARS = 12_000;
 const MAX_RESPONSE_CHARS = 10_000;
 const REQUEST_TIMEOUT_MS = 8_000;
-const MAX_OUTPUT_TOKENS = 700;
+const MAX_OUTPUT_TOKENS = 450;
 
 function readString(value: string | boolean | undefined): string {
   return typeof value === 'string' ? value.trim() : '';

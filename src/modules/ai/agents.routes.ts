@@ -91,7 +91,7 @@ agentsRouter.post(
     const result = await runBoundedAgent({
       task: 'Recommend the best eligible vehicle and driver pair for the load using exact remaining capacity and explain why excluded vehicles were rejected. Never invent capacity or guarantee arrival times.',
       emptySummary: 'No confirmed unassigned shipments are waiting in the queue.',
-      fallbackSummary: 'AI summary unavailable — showing verified capacity and eligibility checks.',
+      fallbackSummary: 'AI unavailable — verified data (capacity and eligibility checks).',
       read: async () => factsResult.evidence,
       complete: (system, data) => completeWithGateway(system, data, env),
     });
@@ -163,7 +163,7 @@ agentsRouter.post(
       task: 'Draft a concise prioritized internal maintenance and exception checklist and flag recorded missing information. NEVER declare any vehicle roadworthy or make safety guarantees; authorized staff decides.',
       emptySummary: 'All vehicles, driver licences, and active shipments are currently clear.',
       fallbackSummary:
-        'AI summary unavailable — showing verified overdue, missing-data, and exception records.',
+        'AI unavailable — verified data (overdue, missing-field, and exception records).',
       read: async () => factsResult.evidence,
       complete: (system, data) => completeWithGateway(system, data, env),
     });
@@ -232,7 +232,7 @@ agentsRouter.post(
     const result = await runBoundedAgent({
       task: 'Summarize the shipment delivery progress and proof-of-delivery status clearly for the customer. Never invent ETAs, signatures, GPS positions, or addresses.',
       emptySummary: 'No tracking events recorded for this shipment yet.',
-      fallbackSummary: 'Showing verified shipment milestone records.',
+      fallbackSummary: 'AI unavailable — verified data (shipment milestone records).',
       read: async () => factsResult.evidence,
       complete: (system, data) => completeWithGateway(system, data, env),
     });

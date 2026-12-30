@@ -56,42 +56,39 @@ export async function gatherCustomerStatusFacts(
   }
 
   const evidence: AgentEvidence[] = [];
-  const pushEvidence = (text: string, category: string) => {
+  const pushEvidence = (text: string, modelText: string, category: string) => {
     if (evidence.length < 12) {
-      evidence.push({ id: `E${evidence.length + 1}`, text, category });
+      evidence.push({ id: `E${evidence.length + 1}`, text, modelText, category });
     }
   };
 
   pushEvidence(
     `Shipment ${shipment.trackingCode} route: ${shipment.pickupCity} to ${shipment.dropoffCity}. Current status: ${shipment.status}.`,
+    `Route: ${shipment.pickupCity} to ${shipment.dropoffCity}. Current status: ${shipment.status}.`,
     'STATUS',
   );
   pushEvidence(
+    `Payment method: ${shipment.paymentMethod}; recorded payment status: ${shipment.paymentStatus}.`,
     `Payment method: ${shipment.paymentMethod}; recorded payment status: ${shipment.paymentStatus}.`,
     'PAYMENT',
   );
 
   for (const evt of shipment.statusEvents.slice(-6)) {
-    pushEvidence(
-      `Recorded milestone ${evt.toStatus} on ${evt.createdAt.toISOString().slice(0, 16).replace('T', ' ')} UTC.`,
-      'TIMELINE',
-    );
+    const line = `Recorded milestone ${evt.toStatus} on ${evt.createdAt.toISOString().slice(0, 16).replace('T', ' ')} UTC.`;
+    pushEvidence(line, line, 'TIMELINE');
   }
 
   if (shipment.pod) {
-    pushEvidence(
-      `Proof of delivery record present: OTP verified=${shipment.pod.otpVerifiedAt ? 'yes' : 'no'}, photo attached=${shipment.pod.photoObjectKey ? 'yes' : 'no'}, signature attached=${shipment.pod.signatureObjectKey ? 'yes' : 'no'}.`,
-      'POD',
-    );
+    const podLine = `Proof of delivery record present: OTP verified=${shipment.pod.otpVerifiedAt ? 'yes' : 'no'}, photo attached=${shipment.pod.photoObjectKey ? 'yes' : 'no'}, signature attached=${shipment.pod.signatureObjectKey ? 'yes' : 'no'}.`;
+    pushEvidence(podLine, podLine, 'POD');
   } else {
-    pushEvidence('No proof-of-delivery record has been recorded yet.', 'POD');
+    const noPod = 'No proof-of-delivery record has been recorded yet.';
+    pushEvidence(noPod, noPod, 'POD');
   }
 
   if (shipment.deliveredAt) {
-    pushEvidence(
-      `Delivered timestamp recorded: ${shipment.deliveredAt.toISOString().slice(0, 16).replace('T', ' ')} UTC.`,
-      'DELIVERY',
-    );
+    const deliveredLine = `Delivered timestamp recorded: ${shipment.deliveredAt.toISOString().slice(0, 16).replace('T', ' ')} UTC.`;
+    pushEvidence(deliveredLine, deliveredLine, 'DELIVERY');
   }
 
   return {

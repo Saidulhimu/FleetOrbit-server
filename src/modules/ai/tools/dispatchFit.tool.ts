@@ -103,9 +103,9 @@ export async function gatherDispatchFitFacts(
   const totalVolumeL = Math.round(totalVolumeMl / 10) / 100;
 
   const evidence: AgentEvidence[] = [];
-  const pushEvidence = (text: string, category: string) => {
+  const pushEvidence = (text: string, modelText: string, category: string) => {
     if (evidence.length < 12) {
-      evidence.push({ id: `E${evidence.length + 1}`, text, category });
+      evidence.push({ id: `E${evidence.length + 1}`, text, modelText, category });
     }
   };
 
@@ -129,6 +129,7 @@ export async function gatherDispatchFitFacts(
     .join(', ');
   pushEvidence(
     `Load request: ${shipments.length} confirmed shipment(s), total ${totalWeightKg} kg and ${totalVolumeL} L (${routeSummary}).`,
+    `Load request: ${shipments.length} confirmed shipment(s), total ${totalWeightKg} kg and ${totalVolumeL} L.`,
     'LOAD',
   );
 
@@ -145,7 +146,20 @@ export async function gatherDispatchFitFacts(
       d.trips.length === 0,
   );
 
+  let vehicleAliasSeq = 0;
+  const driverAliasMap = new Map<string, string>();
+  const getDriverAlias = (id: string) => {
+    let alias = driverAliasMap.get(id);
+    if (!alias) {
+      alias = `Driver-${driverAliasMap.size + 1}`;
+      driverAliasMap.set(id, alias);
+    }
+    return alias;
+  };
+
   for (const vehicle of vehicles) {
+    vehicleAliasSeq += 1;
+    const vehicleAlias = `Vehicle-${vehicleAliasSeq}`;
     const activeTrip = vehicle.trips[0];
     const load = evaluateLoad([{ weightG: totalWeightG, volumeMl: totalVolumeMl }], vehicle);
     const maxKg = Math.round(vehicle.maxWeightG / 1000);
@@ -171,8 +185,12 @@ export async function gatherDispatchFitFacts(
         regNo: vehicle.regNo,
         reasons,
       });
+      const sanitizedReasons = reasons.map((r) =>
+        r.startsWith('busy on active trip') ? 'assigned to an active trip' : r,
+      );
       pushEvidence(
         `Excluded ${vehicle.name} (${vehicle.regNo}, max ${maxKg} kg / ${maxL} L): ${reasons.join('; ')}.`,
+        `Excluded ${vehicleAlias} (max ${maxKg} kg / ${maxL} L): ${sanitizedReasons.join('; ')}.`,
         'EXCLUDED',
       );
       continue;
@@ -197,6 +215,7 @@ export async function gatherDispatchFitFacts(
 
     pushEvidence(
       `ELIGIBLE ${vehicle.name} (${vehicle.regNo}): ${remKg} kg and ${remL} L remaining (${load.weightUtilizationPct}% wt, ${load.volumeUtilizationPct}% vol). Needs ${vehicle.requiredLicence} licence${matchingDriver ? `; available driver: ${matchingDriver.user.name} (${matchingDriver.licenceClass})` : '; no free compatible driver'}.`,
+      `ELIGIBLE ${vehicleAlias}: ${remKg} kg and ${remL} L remaining (${load.weightUtilizationPct}% wt, ${load.volumeUtilizationPct}% vol). Needs ${vehicle.requiredLicence} licence${matchingDriver ? `; free compatible driver: ${getDriverAlias(matchingDriver.id)} (${matchingDriver.licenceClass})` : '; no free compatible driver'}.`,
       'ELIGIBLE',
     );
   }

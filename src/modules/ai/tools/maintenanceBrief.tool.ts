@@ -89,21 +89,33 @@ export async function gatherMaintenanceBriefFacts(
   ]);
 
   const evidence: AgentEvidence[] = [];
-  const pushEvidence = (text: string, category: string) => {
+  const pushEvidence = (text: string, modelText: string, category: string) => {
     if (evidence.length < 12) {
-      evidence.push({ id: `E${evidence.length + 1}`, text, category });
+      evidence.push({ id: `E${evidence.length + 1}`, text, modelText, category });
     }
   };
 
   let inMaintenance = 0;
   let overdueServices = 0;
   let missingFields = 0;
+  const vehicleAliasMap = new Map<string, string>();
+  const getVehicleAlias = (key: string) => {
+    let alias = vehicleAliasMap.get(key);
+    if (!alias) {
+      alias = `Vehicle-${vehicleAliasMap.size + 1}`;
+      vehicleAliasMap.set(key, alias);
+    }
+    return alias;
+  };
+  let driverAliasSeq = 0;
 
   for (const v of vehicles) {
+    const vAlias = getVehicleAlias(v.id);
     if (v.state === VehicleState.IN_MAINTENANCE) {
       inMaintenance += 1;
       pushEvidence(
         `Vehicle ${v.name} (${v.regNo}) is locked IN_MAINTENANCE at odometer ${v.odometerKm} km.`,
+        `${vAlias} is locked IN_MAINTENANCE at odometer ${v.odometerKm} km.`,
         'MAINTENANCE',
       );
     }
@@ -122,7 +134,11 @@ export async function gatherMaintenanceBriefFacts(
       ]
         .filter(Boolean)
         .join(' and ');
-      pushEvidence(`Overdue service for ${v.name} (${v.regNo}): ${reason}.`, 'OVERDUE');
+      pushEvidence(
+        `Overdue service for ${v.name} (${v.regNo}): ${reason}.`,
+        `Overdue service for ${vAlias}: ${reason}.`,
+        'OVERDUE',
+      );
     }
 
     const missing: string[] = [];
@@ -134,6 +150,7 @@ export async function gatherMaintenanceBriefFacts(
       missingFields += 1;
       pushEvidence(
         `${v.name} (${v.regNo}) is missing: ${missing.join(', ')}.`,
+        `${vAlias} is missing recorded fields: ${missing.join(', ')}.`,
         'MISSING_DATA',
       );
     }
@@ -141,8 +158,10 @@ export async function gatherMaintenanceBriefFacts(
 
   for (const m of openMaintenance) {
     const dueLabel = m.dueDate ? m.dueDate.toISOString().slice(0, 10) : 'not recorded';
+    const vAlias = getVehicleAlias(m.vehicleId);
     pushEvidence(
       `Open maintenance [${m.state}] ${m.type} for ${m.vehicle.name} (${m.vehicle.regNo}); due date: ${dueLabel}.`,
+      `Open maintenance [${m.state}] ${m.type} for ${vAlias}; due date: ${dueLabel}.`,
       'MAINTENANCE',
     );
   }
@@ -151,14 +170,18 @@ export async function gatherMaintenanceBriefFacts(
   for (const d of drivers) {
     if (d.licenceExpiry <= now) {
       expiredOrExpiringLicences += 1;
+      driverAliasSeq += 1;
       pushEvidence(
         `Driver ${d.user.name} (${d.licenceClass}) licence EXPIRED on ${d.licenceExpiry.toISOString().slice(0, 10)}.`,
+        `Driver-${driverAliasSeq} (${d.licenceClass}) licence EXPIRED on ${d.licenceExpiry.toISOString().slice(0, 10)}.`,
         'LICENCE',
       );
     } else if (d.licenceExpiry <= soon30) {
       expiredOrExpiringLicences += 1;
+      driverAliasSeq += 1;
       pushEvidence(
         `Driver ${d.user.name} (${d.licenceClass}) licence expires soon on ${d.licenceExpiry.toISOString().slice(0, 10)}.`,
+        `Driver-${driverAliasSeq} (${d.licenceClass}) licence expires soon on ${d.licenceExpiry.toISOString().slice(0, 10)}.`,
         'LICENCE',
       );
     }
@@ -167,6 +190,7 @@ export async function gatherMaintenanceBriefFacts(
   for (const ex of openExceptions) {
     pushEvidence(
       `OPEN exception [${ex.type}]: ${ex.description.slice(0, 120)}`,
+      `OPEN operational exception [${ex.type}].`,
       'EXCEPTION',
     );
   }
@@ -179,6 +203,7 @@ export async function gatherMaintenanceBriefFacts(
       const hoursStale = Math.round((now.getTime() - lastEventAt.getTime()) / (1000 * 60 * 60));
       pushEvidence(
         `Shipment ${s.trackingCode} in ${s.status} has no status update for ~${hoursStale} hours.`,
+        `Active shipment #${delayedShipments} in ${s.status} has no status update for ~${hoursStale} hours.`,
         'DELAYED',
       );
     }
