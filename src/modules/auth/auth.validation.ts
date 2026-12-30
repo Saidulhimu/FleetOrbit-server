@@ -29,7 +29,7 @@ export const resetPasswordSchema = z.object({
 export const createInvitationSchema = z.object({
   name: z.string().trim().min(2).max(100),
   email: z.string().trim().toLowerCase().email().max(160),
-  role: z.enum([Role.ADMIN, Role.DISPATCHER, Role.FLEET_MANAGER, Role.DRIVER]),
+  role: z.enum([Role.DISPATCHER, Role.FLEET_MANAGER, Role.DRIVER]),
 });
 
 export const acceptInvitationSchema = z.object({

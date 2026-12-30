@@ -517,11 +517,11 @@ export async function createStaffInvitation(input: {
   emailError?: string;
   devToken?: string;
 }> {
-  if (input.role === Role.CUSTOMER) {
+  if (input.role === Role.CUSTOMER || input.role === Role.ADMIN) {
     throw new AppError({
       statusCode: 422,
       code: 'INVALID_INVITATION_ROLE',
-      message: 'Staff invitations cannot use the CUSTOMER role.',
+      message: 'Staff invitations can only assign DISPATCHER, FLEET_MANAGER, or DRIVER.',
     });
   }
 
