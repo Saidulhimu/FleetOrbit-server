@@ -158,6 +158,7 @@ tripsRouter.get(
               name: true,
               maxWeightG: true,
               maxVolumeMl: true,
+              odometerKm: true,
               state: true,
             },
           },

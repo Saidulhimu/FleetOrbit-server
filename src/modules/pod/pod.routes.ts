@@ -115,7 +115,8 @@ podRouter.post(
 );
 
 /**
- * BR-10 & BR-11: Normal DELIVERED transition requires valid OTP plus at least one photo or signature.
+ * BR-10 & BR-11: Normal DELIVERED transition requires valid 6-digit OTP and receiver name.
+ * Photo or signature reference is accepted and stored when provided (optional).
  * Locks OTP after 5 failed attempts until reissued.
  */
 podRouter.post(
@@ -126,14 +127,6 @@ podRouter.post(
     const actor = requireAuthUser(req);
     const shipmentId = String(req.params.id);
     const input = verifyPodSchema.parse(req.body);
-
-    if (!input.photoObjectKey && !input.signatureObjectKey) {
-      throw new AppError({
-        statusCode: 422,
-        code: 'POD_EVIDENCE_REQUIRED',
-        message: 'Provide at least one photo or signature reference for proof of delivery.',
-      });
-    }
 
     const prisma = requireDb();
     const pod = await prisma.proofOfDelivery.findUnique({
