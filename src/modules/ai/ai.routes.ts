@@ -181,7 +181,10 @@ aiRouter.post(
         `Unassigned confirmed shipments (${unassigned.length}): ${
           unassigned
             .slice(0, 5)
-            .map((s) => `${s.trackingCode} ${Math.round(s.weightG / 1000)}kg ${s.pickupCity}->${s.dropoffCity}`)
+            .map(
+              (s) =>
+                `${s.trackingCode} ${Math.round(s.weightG / 1000)}kg ${s.pickupCity}->${s.dropoffCity}`,
+            )
             .join(', ') || 'none'
         }.`,
         `Ready vehicles (${availableVehicles.length}): ${availableVehicles.map((v) => `${v.name} (${v.regNo})`).join(', ') || 'none'}.`,

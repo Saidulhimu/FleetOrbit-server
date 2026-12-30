@@ -43,9 +43,7 @@ const envSchema = z
       .enum(['true', 'false'])
       .default('true')
       .transform((value) => value === 'true'),
-    AI_PROVIDER: z
-      .enum(['gemini', 'openrouter', 'groq', 'nvidia', 'ollama'])
-      .default('gemini'),
+    AI_PROVIDER: z.enum(['gemini', 'openrouter', 'groq', 'nvidia', 'ollama']).default('gemini'),
     AI_FALLBACK_PROVIDER: z
       .enum(['', 'gemini', 'openrouter', 'groq', 'nvidia', 'ollama'])
       .default(''),

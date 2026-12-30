@@ -127,7 +127,12 @@ describe('EJP-14 Bounded AI Agents', () => {
       GROQ_MODEL: 'mock-groq',
     };
 
-    const res = await completeWithGateway('system', '{"facts":[]}', mockEnv, mockFetch as typeof fetch);
+    const res = await completeWithGateway(
+      'system',
+      '{"facts":[]}',
+      mockEnv,
+      mockFetch as typeof fetch,
+    );
     expect(calls).toBe(2);
     expect(res.provider).toBe('groq');
   });
@@ -152,11 +157,17 @@ describe('EJP-14 Bounded AI Agents', () => {
 
     // Example from team spec: 600 kg shipment vs Van A (1000kg cap, 250kg booked) & Van B (500kg rem)
     const vanA = evaluateLoad(
-      [{ weightG: 250_000, volumeMl: 500_000 }, { weightG: 600_000, volumeMl: 1_000_000 }],
+      [
+        { weightG: 250_000, volumeMl: 500_000 },
+        { weightG: 600_000, volumeMl: 1_000_000 },
+      ],
       { maxWeightG: 1_000_000, maxVolumeMl: 4_000_000 },
     );
     const vanB = evaluateLoad(
-      [{ weightG: 500_000, volumeMl: 500_000 }, { weightG: 600_000, volumeMl: 1_000_000 }],
+      [
+        { weightG: 500_000, volumeMl: 500_000 },
+        { weightG: 600_000, volumeMl: 1_000_000 },
+      ],
       { maxWeightG: 1_000_000, maxVolumeMl: 4_000_000 },
     );
 

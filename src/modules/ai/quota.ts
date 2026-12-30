@@ -66,7 +66,10 @@ function getUtcDayWindow(): { start: Date; secondsUntilReset: number } {
   const now = new Date();
   const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
   const nextMidnight = new Date(start.getTime() + 24 * 60 * 60 * 1000);
-  const secondsUntilReset = Math.max(60, Math.ceil((nextMidnight.getTime() - now.getTime()) / 1000));
+  const secondsUntilReset = Math.max(
+    60,
+    Math.ceil((nextMidnight.getTime() - now.getTime()) / 1000),
+  );
   return { start, secondsUntilReset };
 }
 
