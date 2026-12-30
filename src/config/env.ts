@@ -39,6 +39,24 @@ const envSchema = z
     STORAGE_SECRET_KEY: z.string().optional(),
     GEMINI_API_KEY: z.string().optional(),
     GEMINI_MODEL: z.string().default('gemini-3.5-flash-lite'),
+    AI_AGENTS_ENABLED: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((value) => value === 'true'),
+    AI_PROVIDER: z
+      .enum(['gemini', 'openrouter', 'groq', 'nvidia', 'ollama'])
+      .default('gemini'),
+    AI_FALLBACK_PROVIDER: z
+      .enum(['', 'gemini', 'openrouter', 'groq', 'nvidia', 'ollama'])
+      .default(''),
+    OPENROUTER_API_KEY: z.string().optional(),
+    GROQ_API_KEY: z.string().optional(),
+    GROQ_MODEL: z.string().optional(),
+    NVIDIA_API_KEY: z.string().optional(),
+    NVIDIA_MODEL: z.string().optional(),
+    OLLAMA_MODEL: z.string().optional(),
+    AI_PER_USER_DAILY_LIMIT: z.coerce.number().int().min(1).max(200).default(8),
+    AI_GLOBAL_DAILY_LIMIT: z.coerce.number().int().min(1).max(1000).default(40),
     GOOGLE_CLIENT_ID: z.string().trim().min(1).optional(),
     RESEND_API_KEY: z.string().trim().min(1).optional(),
     EMAIL_FROM: z.string().trim().min(3).default('Fleet Orbit <onboarding@resend.dev>'),

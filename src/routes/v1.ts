@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { aiRouter } from '../modules/ai/ai.routes';
+import { agentsRouter } from '../modules/ai/agents.routes';
 import { authRouter } from '../modules/auth/auth.routes';
 import { driversRouter } from '../modules/drivers/drivers.routes';
 import { healthRouter } from '../modules/health/health.routes';
@@ -68,5 +69,6 @@ apiV1Router.use('/invoices', invoicesRouter);
 apiV1Router.use('/payments', paymentsRouter);
 apiV1Router.use('/reports', reportsRouter);
 apiV1Router.use('/ai', aiRouter);
+apiV1Router.use('/ai/agents', agentsRouter);
 apiV1Router.use('/support', supportRouter);
 apiV1Router.use('/contact', contactRouter);

@@ -30,15 +30,42 @@ Production-grade REST & Socket.IO backend for **Fleet Orbit**, a single-company 
 | `/shipments/:id/pod/*`, `/invoices/:id` | 6-digit hashed OTP, 5-attempt lock, private evidence keys, Admin audited override, e-POD/invoice DTO |
 | `/payments` | SSLCommerz init, non-authoritative browser returns, idempotent IPN, COD collect/settle, immutable refunds |
 | `/reports` | PostgreSQL aggregation reports (`overview`, `operations`, `fleet`, `revenue`, `drivers`) |
-| `/ai` | Role-scoped OrbitAI chat & human-confirmed proposal workflow |
+| `/ai`, `/ai/agents` | Role-scoped OrbitAI chat plus bounded EJP-14 agents (`dispatch-fit`, `maintenance-brief`, `delivery-status`) |
 | `/support` | Customer support tickets |
+
+## Bounded AI Agents (EJP-14)
+
+Fleet Orbit includes three bounded, read-only, evidence-grounded AI agents under `/api/v1/ai/agents`. Hard business rules (payload capacity, maintenance locks, licence validity, `FOR UPDATE` transactional assignment, and ownership checks) remain strictly enforced in backend TypeScript/PostgreSQL — never by the LLM.
+
+```mermaid
+flowchart LR
+  UI["Role Dashboard Button"] --> Auth["JWT Auth + Role/Ownership"]
+  Auth --> Cache["User-Scoped Cache (5 min)"]
+  Cache --> Quota["AuditLog Daily Quota (8/user · 40/global)"]
+  Quota --> Tool["Deterministic Read Tool (E1..En)"]
+  Tool --> GW["Allowlisted AI Gateway (8s timeout)"]
+  GW --> Val["Zod + Evidence Allowlist Validator"]
+  Val -->|Valid| Live["Live JSON Result"]
+  Val -->|Invalid / Error / Off| FB["Labeled Deterministic Fallback"]
+```
+
+| Endpoint | Roles | Purpose |
+|---|---|---|
+| `POST /api/v1/ai/agents/dispatch-fit` | `ADMIN`, `DISPATCHER` | Calculates remaining integer kg/L capacity, excludes overloaded/busy/maintenance vehicles, matches free compatible drivers, and returns ranked evidence (`E1..En`). UI can apply the top match before using the existing `Assign Trip` transaction. |
+| `POST /api/v1/ai/agents/maintenance-brief` | `ADMIN`, `FLEET_MANAGER` | Scans overdue services, missing vehicle fields, open maintenance, expired/expiring driver licences, open exceptions, and delayed shipments (>24h stale). Never certifies roadworthiness or mutates records. |
+| `POST /api/v1/ai/agents/delivery-status` | `CUSTOMER` (owner only) | Summarizes the customer's own shipment timeline and POD presence. Sends zero street addresses, phones, emails, or GPS coordinates to external models. |
+
+### Limitations & Prototype Notes
+- Uses synthetic demo data in public testing; do not send real PII, addresses, phone numbers, or live driver GPS to free external AI tiers.
+- Modes are labeled honestly as `live` (with `provider` and `model`) or `fallback` (verified deterministic records when disabled, unconfigured, rate-limited, or invalid output occurs).
+- Persistent daily quotas use the existing `AuditLog` table (`action = 'AI_AGENT_RUN'`) storing only non-PII metadata (no raw prompts or API keys).
+- Env flags: `AI_AGENTS_ENABLED=true|false`, `AI_PROVIDER=gemini|openrouter|groq|nvidia|ollama`, optional `AI_FALLBACK_PROVIDER`, `AI_PER_USER_DAILY_LIMIT=8`, `AI_GLOBAL_DAILY_LIMIT=40`.
 
 ## Local Setup
 
 ```bash
 npm install
-cp .env.example .env
-# Fill in DATABASE_URL, DIRECT_URL, and strong random JWT secrets
+# Create .env with DATABASE_URL, DIRECT_URL, JWT secrets, and optional AI provider key
 npx prisma generate
 npx prisma db push
 # Apply partial unique indexes from prisma/sql/partial_unique_indexes.sql
