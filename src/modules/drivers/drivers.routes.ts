@@ -99,6 +99,39 @@ function parseFutureDate(input: string): Date {
 export const driversRouter = Router();
 
 driversRouter.get(
+  '/unlinked-users',
+  requireAuth,
+  requireRole(Role.ADMIN, Role.FLEET_MANAGER),
+  asyncHandler(async (_req, res) => {
+    const prisma = requireDb();
+    const [unlinkedUsers, existingProfiles] = await Promise.all([
+      prisma.user.findMany({
+        where: { role: Role.DRIVER, driverProfile: null },
+        select: { id: true, name: true, email: true, phone: true, isActive: true },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.driverProfile.findMany({
+        select: { licenceNo: true },
+      }),
+    ]);
+
+    const year = new Date().getFullYear();
+    const taken = new Set(existingProfiles.map((p) => p.licenceNo.toUpperCase()));
+    let seq = existingProfiles.length + 1;
+    let suggestedLicenceNo = `BD-DL-${year}-${String(seq).padStart(4, '0')}`;
+    while (taken.has(suggestedLicenceNo)) {
+      seq += 1;
+      suggestedLicenceNo = `BD-DL-${year}-${String(seq).padStart(4, '0')}`;
+    }
+
+    sendSuccess(res, {
+      users: unlinkedUsers,
+      suggestedLicenceNo,
+    });
+  }),
+);
+
+driversRouter.get(
   '/me',
   requireAuth,
   requireRole(Role.DRIVER),
