@@ -42,7 +42,7 @@ const ALLOWED_PROVIDERS = new Set<string>(['openrouter', 'groq', 'nvidia', 'gemi
 const MAX_DATA_CHARS = 12_000;
 const MAX_RESPONSE_CHARS = 10_000;
 const REQUEST_TIMEOUT_MS = 8_000;
-const MAX_OUTPUT_TOKENS = 350;
+const MAX_OUTPUT_TOKENS = 700;
 
 function readString(value: string | boolean | undefined): string {
   return typeof value === 'string' ? value.trim() : '';
@@ -165,17 +165,18 @@ async function callProvider(
 export async function completeWithGateway(
   system: string,
   data: string,
-  envMap: GatewayEnv = process.env,
+  envMap?: GatewayEnv,
   fetcher: typeof fetch = fetch,
 ): Promise<GatewayChatResult> {
-  const enabledFlag = envMap.AI_AGENTS_ENABLED;
+  const source: GatewayEnv = envMap ?? process.env;
+  const enabledFlag = source.AI_AGENTS_ENABLED;
   const isEnabled = enabledFlag === true || enabledFlag === 'true';
   if (!isEnabled || data.length > MAX_DATA_CHARS) {
     throw new ProviderError('AI agents are currently disabled or payload exceeded safe limits.');
   }
 
-  const primaryName = readString(envMap.AI_PROVIDER) || 'gemini';
-  const primary = resolveProviderConfig(primaryName, envMap);
+  const primaryName = readString(source.AI_PROVIDER) || 'gemini';
+  const primary = resolveProviderConfig(primaryName, source);
   if (!primary) {
     throw new ProviderError('Primary AI provider is not configured.');
   }
@@ -183,8 +184,8 @@ export async function completeWithGateway(
   try {
     return await callProvider(primary, system, data, fetcher);
   } catch (error) {
-    const backupName = readString(envMap.AI_FALLBACK_PROVIDER);
-    const backup = backupName ? resolveProviderConfig(backupName, envMap) : undefined;
+    const backupName = readString(source.AI_FALLBACK_PROVIDER);
+    const backup = backupName ? resolveProviderConfig(backupName, source) : undefined;
     if (
       !(error instanceof ProviderError) ||
       !error.retryable ||

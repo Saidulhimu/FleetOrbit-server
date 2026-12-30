@@ -2,6 +2,7 @@ import { Role } from '@prisma/client';
 import { Router, type Response } from 'express';
 import { z } from 'zod';
 import { requireDb } from '../../config/database';
+import { env } from '../../config/env';
 import {
   requireAuth,
   requireAuthUser,
@@ -92,7 +93,7 @@ agentsRouter.post(
       emptySummary: 'No confirmed unassigned shipments are waiting in the queue.',
       fallbackSummary: 'AI summary unavailable — showing verified capacity and eligibility checks.',
       read: async () => factsResult.evidence,
-      complete: (system, data) => completeWithGateway(system, data),
+      complete: (system, data) => completeWithGateway(system, data, env),
     });
 
     await recordAgentAuditRun(prisma, {
@@ -113,6 +114,8 @@ agentsRouter.post(
         eligibleCount: factsResult.eligibleCount,
         excludedCount: factsResult.excludedCount,
         topMatch: factsResult.topMatch,
+        eligibleVehicles: factsResult.eligibleVehicles,
+        excludedVehicles: factsResult.excludedVehicles,
       },
     };
 
@@ -162,7 +165,7 @@ agentsRouter.post(
       fallbackSummary:
         'AI summary unavailable — showing verified overdue, missing-data, and exception records.',
       read: async () => factsResult.evidence,
-      complete: (system, data) => completeWithGateway(system, data),
+      complete: (system, data) => completeWithGateway(system, data, env),
     });
 
     await recordAgentAuditRun(prisma, {
@@ -231,7 +234,7 @@ agentsRouter.post(
       emptySummary: 'No tracking events recorded for this shipment yet.',
       fallbackSummary: 'Showing verified shipment milestone records.',
       read: async () => factsResult.evidence,
-      complete: (system, data) => completeWithGateway(system, data),
+      complete: (system, data) => completeWithGateway(system, data, env),
     });
 
     await recordAgentAuditRun(prisma, {

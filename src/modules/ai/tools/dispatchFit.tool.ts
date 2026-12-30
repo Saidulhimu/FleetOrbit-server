@@ -22,6 +22,12 @@ export interface LoadFitCandidateMatch {
   driverLicenceClass: string | null;
 }
 
+export interface ExcludedVehicleSummary {
+  vehicleName: string;
+  regNo: string;
+  reasons: string[];
+}
+
 export interface DispatchFitFactsResult {
   evidence: AgentEvidence[];
   dataVersion: string;
@@ -29,6 +35,8 @@ export interface DispatchFitFactsResult {
   totalVolumeL: number;
   shipmentCount: number;
   topMatch: LoadFitCandidateMatch | null;
+  eligibleVehicles: LoadFitCandidateMatch[];
+  excludedVehicles: ExcludedVehicleSummary[];
   eligibleCount: number;
   excludedCount: number;
 }
@@ -109,6 +117,8 @@ export async function gatherDispatchFitFacts(
       totalVolumeL: 0,
       shipmentCount: 0,
       topMatch: null,
+      eligibleVehicles: [],
+      excludedVehicles: [],
       eligibleCount: 0,
       excludedCount: 0,
     };
@@ -123,6 +133,7 @@ export async function gatherDispatchFitFacts(
   );
 
   const eligibleMatches: LoadFitCandidateMatch[] = [];
+  const excludedVehicles: ExcludedVehicleSummary[] = [];
   let excludedCount = 0;
 
   const availableDrivers = drivers.filter(
@@ -155,8 +166,13 @@ export async function gatherDispatchFitFacts(
 
     if (reasons.length > 0) {
       excludedCount += 1;
+      excludedVehicles.push({
+        vehicleName: vehicle.name,
+        regNo: vehicle.regNo,
+        reasons,
+      });
       pushEvidence(
-        `EXCLUDED ${vehicle.name} (${vehicle.regNo}, max ${maxKg} kg / ${maxL} L): ${reasons.join('; ')}.`,
+        `Excluded ${vehicle.name} (${vehicle.regNo}, max ${maxKg} kg / ${maxL} L): ${reasons.join('; ')}.`,
         'EXCLUDED',
       );
       continue;
@@ -205,6 +221,8 @@ export async function gatherDispatchFitFacts(
     totalVolumeL,
     shipmentCount: shipments.length,
     topMatch: eligibleMatches[0] ?? null,
+    eligibleVehicles: eligibleMatches.slice(0, 4),
+    excludedVehicles: excludedVehicles.slice(0, 4),
     eligibleCount: eligibleMatches.length,
     excludedCount,
   };

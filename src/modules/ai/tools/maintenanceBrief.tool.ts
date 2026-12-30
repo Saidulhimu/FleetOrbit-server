@@ -126,14 +126,14 @@ export async function gatherMaintenanceBriefFacts(
     }
 
     const missing: string[] = [];
-    if (v.nextServiceOdoKm === null) missing.push('nextServiceOdoKm');
-    if (v.nextServiceDate === null) missing.push('nextServiceDate');
-    if (v.insuranceExpiry === null) missing.push('insuranceExpiry');
-    if (v.registrationExpiry === null) missing.push('registrationExpiry');
+    if (v.nextServiceOdoKm === null) missing.push('Next Service Odometer');
+    if (v.nextServiceDate === null) missing.push('Next Service Date');
+    if (v.insuranceExpiry === null) missing.push('Insurance Expiry');
+    if (v.registrationExpiry === null) missing.push('Registration Expiry');
     if (missing.length > 0) {
       missingFields += 1;
       pushEvidence(
-        `Missing recorded fields for ${v.name} (${v.regNo}): ${missing.join(', ')}. Do not assume values.`,
+        `${v.name} (${v.regNo}) is missing: ${missing.join(', ')}.`,
         'MISSING_DATA',
       );
     }
